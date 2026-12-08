@@ -2,6 +2,10 @@ package com.medpulse;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.cache.CacheManager;
+import org.springframework.cache.annotation.EnableCaching;
+import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
+import org.springframework.context.annotation.Bean;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -9,7 +13,19 @@ import java.io.FileReader;
 import java.nio.charset.StandardCharsets;
 
 @SpringBootApplication
+@EnableCaching
 public class MedpulseBackendApplication {
+
+    @Bean
+    public CacheManager cacheManager() {
+        return new ConcurrentMapCacheManager(
+                "doctorsAll",
+                "doctorCities",
+                "doctorHospitals",
+                "doctorSpecialties",
+                "doctorBootstrap"
+        );
+    }
 
     public static void main(String[] args) {
         loadDotEnv();

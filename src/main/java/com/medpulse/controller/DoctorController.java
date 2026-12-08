@@ -6,10 +6,14 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 @RestController
 @RequestMapping("/api/doctors")
@@ -25,9 +29,21 @@ public class DoctorController {
             @RequestParam(required = false) String city,
             @RequestParam(required = false) String hospital,
             @RequestParam(required = false) String specialty,
-            @RequestParam(required = false) String query
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) String q
     ) {
-        return ResponseEntity.ok(doctorService.getDoctors(city, hospital, specialty, query));
+        String effectiveQuery = (query != null && !query.isBlank()) ? query : q;
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(60, TimeUnit.SECONDS).cachePublic())
+                .body(doctorService.getDoctors(city, hospital, specialty, effectiveQuery));
+    }
+
+    @GetMapping("/bootstrap")
+    @Operation(summary = "Fetch full doctor directory and filter metadata in a single cached call")
+    public ResponseEntity<Map<String, Object>> getBootstrap() {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(60, TimeUnit.SECONDS).cachePublic())
+                .body(doctorService.getDirectoryBootstrap());
     }
 
     @GetMapping("/{id}")
@@ -39,23 +55,30 @@ public class DoctorController {
     @GetMapping("/cities")
     @Operation(summary = "Get list of available cities with top specialists")
     public ResponseEntity<List<String>> getCities() {
-        return ResponseEntity.ok(doctorService.getCities());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(300, TimeUnit.SECONDS).cachePublic())
+                .body(doctorService.getCities());
     }
 
     @GetMapping("/hospitals")
     @Operation(summary = "Get list of hospitals")
     public ResponseEntity<List<String>> getHospitals() {
-        return ResponseEntity.ok(doctorService.getHospitals());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(300, TimeUnit.SECONDS).cachePublic())
+                .body(doctorService.getHospitals());
     }
 
     @GetMapping("/specialties")
     @Operation(summary = "Get list of medical specialties")
     public ResponseEntity<List<String>> getSpecialties() {
-        return ResponseEntity.ok(doctorService.getSpecialties());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(300, TimeUnit.SECONDS).cachePublic())
+                .body(doctorService.getSpecialties());
     }
 
     @PostMapping
-    @Operation(summary = "Register or onboard a new specialist doctor")
+    @PreAuthorize("hasAnyRole('HOSPITAL', 'ADMIN')")
+    @Operation(summary = "Register or onboard a new specialist doctor (Hospital / Admin)")
     public ResponseEntity<Doctor> createDoctor(@Valid @RequestBody Doctor doctor) {
         return ResponseEntity.ok(doctorService.createDoctor(doctor));
     }

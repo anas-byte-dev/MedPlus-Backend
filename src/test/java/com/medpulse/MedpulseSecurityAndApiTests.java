@@ -1,0 +1,198 @@
+package com.medpulse;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.medpulse.security.JwtUtils;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.Base64;
+
+import static org.hamcrest.Matchers.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class MedpulseSecurityAndApiTests {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private JwtUtils jwtUtils;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    private String loginAndGetToken(String email, String password) throws Exception {
+        String body = objectMapper.writeValueAsString(
+                java.util.Map.of("email", email, "password", password));
+        MvcResult result = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andReturn();
+        JsonNode json = objectMapper.readTree(result.getResponse().getContentAsString());
+        return json.get("token").asText();
+    }
+
+    @Test
+    void forgedUnsignedSupabaseTokenMustBeRejected() throws Exception {
+        String header = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString("{\"alg\":\"none\"}".getBytes(StandardCharsets.UTF_8));
+        String payload = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString("{\"iss\":\"https://fake.supabase.co/auth/v1\",\"email\":\"admin@medplus.com\",\"exp\":4999999999}".getBytes(StandardCharsets.UTF_8));
+        String forgedToken = header + "." + payload + ".";
+
+        assertFalse(jwtUtils.validateJwtToken(forgedToken), "Unsigned forged Supabase JWT must be rejected");
+
+        mockMvc.perform(get("/api/auth/users")
+                        .header("Authorization", "Bearer " + forgedToken))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void healthEndpointShouldNotExposeDbCredentialsOrUrl() throws Exception {
+        mockMvc.perform(get("/api/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"))
+                .andExpect(jsonPath("$.database").value("CONNECTED"))
+                .andExpect(jsonPath("$.dbUrl").doesNotExist())
+                .andExpect(jsonPath("$.dbUser").doesNotExist());
+    }
+
+    @Test
+    void publicRegistrationMustAlwaysAssignPatientRole() throws Exception {
+        String payload = objectMapper.writeValueAsString(java.util.Map.of(
+                "fullName", "Test Escalation User",
+                "email", "escalation-test@medplus.com",
+                "password", "password123",
+                "role", "ROLE_ADMIN",
+                "phone", "+919999999999"
+        ));
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("ROLE_PATIENT"));
+    }
+
+    @Test
+    void usersListRequiresAdminRole() throws Exception {
+        String patientToken = loginAndGetToken("patient@medplus.com", "password123");
+        mockMvc.perform(get("/api/auth/users")
+                        .header("Authorization", "Bearer " + patientToken))
+                .andExpect(status().isForbidden());
+
+        String adminToken = loginAndGetToken("admin@medplus.com", "password123");
+        mockMvc.perform(get("/api/auth/users")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(greaterThan(0))));
+    }
+
+    @Test
+    void doctorsBootstrapAndKeywordSearchWithQParamWork() throws Exception {
+        mockMvc.perform(get("/api/doctors/bootstrap"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.doctors", hasSize(greaterThanOrEqualTo(41))))
+                .andExpect(jsonPath("$.cities", hasItem("Muzaffarpur")))
+                .andExpect(jsonPath("$.cityCounts.Muzaffarpur").value(greaterThanOrEqualTo(10)));
+
+        mockMvc.perform(get("/api/doctors").param("q", "Navneet"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(greaterThanOrEqualTo(1))))
+                .andExpect(jsonPath("$[0].name", containsString("Navneet")));
+    }
+
+    @Test
+    void bookingPreventsDuplicateSlotAndEnforcesPatientOwnership() throws Exception {
+        String futureDate = LocalDate.now().plusDays(5).toString();
+        String bookingPayload = objectMapper.writeValueAsString(java.util.Map.of(
+                "doctorId", 1,
+                "patientName", "Rameshwar Sharma",
+                "patientPhone", "+91 98350 21984",
+                "patientEmail", "patient@medplus.com",
+                "appointmentDate", futureDate,
+                "timeSlot", "11:30 AM",
+                "symptoms", "Routine follow-up check"
+        ));
+
+        MvcResult createResult = mockMvc.perform(post("/api/appointments")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bookingPayload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.bookingReference").isNotEmpty())
+                .andReturn();
+
+        JsonNode created = objectMapper.readTree(createResult.getResponse().getContentAsString());
+        long aptId = created.get("id").asLong();
+        String bookingRef = created.get("bookingReference").asText();
+
+        // Duplicate slot reservation must be rejected
+        mockMvc.perform(post("/api/appointments")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bookingPayload))
+                .andExpect(status().isBadRequest());
+
+        // Booking reference lookup works
+        mockMvc.perform(get("/api/appointments/ref/" + bookingRef))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bookingReference").value(bookingRef));
+
+        // Another patient cannot cancel someone else's appointment
+        String otherPatientPayload = objectMapper.writeValueAsString(java.util.Map.of(
+                "fullName", "Other Patient",
+                "email", "other-patient@medplus.com",
+                "password", "password123"
+        ));
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(otherPatientPayload))
+                .andExpect(status().isOk());
+        String otherToken = loginAndGetToken("other-patient@medplus.com", "password123");
+
+        mockMvc.perform(patch("/api/appointments/" + aptId + "/cancel")
+                        .header("Authorization", "Bearer " + otherToken))
+                .andExpect(status().isForbidden());
+
+        // Owner patient can view and cancel their own appointment
+        String ownerToken = loginAndGetToken("patient@medplus.com", "password123");
+        mockMvc.perform(get("/api/appointments")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].bookingReference", hasItem(bookingRef)));
+
+        mockMvc.perform(patch("/api/appointments/" + aptId + "/cancel")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+    }
+
+    @Test
+    void agentConfigDoesNotExposeKeyAndChatIncludesSafetyNotice() throws Exception {
+        mockMvc.perform(get("/api/agent/config"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.maskedKey").doesNotExist())
+                .andExpect(jsonPath("$.lastError").doesNotExist());
+
+        String chatBody = objectMapper.writeValueAsString(java.util.Map.of(
+                "message", "I have a mild headache since morning."
+        ));
+        mockMvc.perform(post("/api/agent/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(chatBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply", containsString("not a medical diagnosis")));
+    }
+}

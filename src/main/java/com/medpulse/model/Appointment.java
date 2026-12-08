@@ -7,7 +7,17 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "appointments")
+@Table(
+        name = "appointments",
+        indexes = {
+                @Index(name = "idx_appointments_doctor_id", columnList = "doctorId"),
+                @Index(name = "idx_appointments_patient_email", columnList = "patientEmail"),
+                @Index(name = "idx_appointments_patient_phone", columnList = "patientPhone"),
+                @Index(name = "idx_appointments_hospital", columnList = "hospital"),
+                @Index(name = "idx_appointments_date", columnList = "appointmentDate"),
+                @Index(name = "idx_appointments_status", columnList = "status")
+        }
+)
 @Getter
 @Setter
 @NoArgsConstructor

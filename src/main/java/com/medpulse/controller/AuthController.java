@@ -8,7 +8,10 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -25,7 +28,7 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    @Operation(summary = "Register new clinical staff or patient")
+    @Operation(summary = "Register a new patient account")
     public ResponseEntity<AuthDtos.UserDto> register(@Valid @RequestBody AuthDtos.RegisterRequest request) {
         return ResponseEntity.ok(authService.register(request));
     }
@@ -51,8 +54,9 @@ public class AuthController {
     }
 
     @GetMapping("/users")
-    @Operation(summary = "List all registered accounts in DBMS (Admin / Staff)")
-    public ResponseEntity<java.util.List<AuthDtos.UserDto>> getAllUsers() {
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "List all registered accounts in DBMS (Admin only)")
+    public ResponseEntity<List<AuthDtos.UserDto>> getAllUsers() {
         return ResponseEntity.ok(authService.getAllUsers());
     }
 }

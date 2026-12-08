@@ -24,14 +24,15 @@ public class AuthService {
     private final JwtUtils jwtUtils;
 
     public AuthDtos.JwtResponse login(AuthDtos.LoginRequest request) {
+        String cleanEmail = request.getEmail().trim().toLowerCase();
         Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword())
+                new UsernamePasswordAuthenticationToken(cleanEmail, request.getPassword())
         );
 
         SecurityContextHolder.getContext().setAuthentication(authentication);
         String jwt = jwtUtils.generateJwtToken(authentication);
 
-        User user = userRepository.findByEmail(request.getEmail())
+        User user = userRepository.findByEmail(cleanEmail)
                 .orElseThrow(() -> new BadRequestException("User record not found"));
 
         return AuthDtos.JwtResponse.builder()
@@ -50,22 +51,20 @@ public class AuthService {
     }
 
     public AuthDtos.UserDto register(AuthDtos.RegisterRequest request) {
-        if (userRepository.existsByEmail(request.getEmail())) {
-            throw new BadRequestException("Email is already registered: " + request.getEmail());
+        String cleanEmail = request.getEmail().trim().toLowerCase();
+        if (userRepository.existsByEmail(cleanEmail)) {
+            throw new BadRequestException("Email is already registered: " + cleanEmail);
         }
 
-        Role assignedRole = request.getRole() != null ? request.getRole() : Role.ROLE_PATIENT;
+        // Public self-registration is strictly restricted to ROLE_PATIENT to prevent privilege escalation.
+        Role assignedRole = Role.ROLE_PATIENT;
 
         User user = User.builder()
                 .fullName(request.getFullName().trim())
-                .email(request.getEmail().trim().toLowerCase())
+                .email(cleanEmail)
                 .password(passwordEncoder.encode(request.getPassword()))
                 .role(assignedRole)
                 .phone(request.getPhone() != null ? request.getPhone().trim() : null)
-                .medicalLicense(request.getMedicalLicense())
-                .departmentName(request.getDepartmentName())
-                .hospital(request.getHospital())
-                .doctorId(request.getDoctorId())
                 .build();
 
         User saved = userRepository.save(user);

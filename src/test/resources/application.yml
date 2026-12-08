@@ -1,0 +1,29 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:medpulsedb;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  jpa:
+    database-platform: org.hibernate.dialect.H2Dialect
+    open-in-view: false
+    hibernate:
+      ddl-auto: create-drop
+    properties:
+      hibernate:
+        default_schema: PUBLIC
+
+medpulse:
+  jwt:
+    secret: TEST_ONLY_JWT_SECRET_KEY_MUST_BE_AT_LEAST_64_BYTES_LONG_FOR_HS256_TESTS
+    expiration-ms: 3600000
+  gemini:
+    api-key:
+    model: gemini-2.5-flash
+    verify-on-startup: false
+  cors:
+    allowed-origins: http://localhost:5173
+  supabase:
+    url:
+    anon-key:
+    service-role-key:
