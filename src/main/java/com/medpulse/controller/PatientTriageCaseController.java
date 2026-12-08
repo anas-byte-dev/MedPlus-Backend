@@ -29,7 +29,8 @@ public class PatientTriageCaseController {
     }
 
     @GetMapping
-    @Operation(summary = "Get all triage cases with optional filters")
+    @PreAuthorize("hasAnyRole('DOCTOR', 'TRIAGE_NURSE', 'ADMIN')")
+    @Operation(summary = "Get all triage cases with optional filters (Clinical Staff)")
     public ResponseEntity<List<TriageDtos.PatientCaseResponse>> getAllCases(
             @RequestParam(required = false) TriageStatus status,
             @RequestParam(required = false) Long departmentId) {
@@ -37,7 +38,8 @@ public class PatientTriageCaseController {
     }
 
     @GetMapping("/{id}")
-    @Operation(summary = "Get clinical case chart by ID")
+    @PreAuthorize("hasAnyRole('DOCTOR', 'TRIAGE_NURSE', 'ADMIN')")
+    @Operation(summary = "Get clinical case chart by ID (Clinical Staff)")
     public ResponseEntity<TriageDtos.PatientCaseResponse> getCaseById(@PathVariable Long id) {
         return ResponseEntity.ok(triageCaseService.getCaseById(id));
     }
