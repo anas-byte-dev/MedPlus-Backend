@@ -3,7 +3,6 @@ package com.medpulse.agent;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.medpulse.dto.AgentDtos;
 import com.medpulse.model.AgentAuditLog;
-import com.medpulse.model.PatientTriageCase;
 import com.medpulse.repository.AgentAuditLogRepository;
 import com.medpulse.repository.PatientTriageCaseRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -33,7 +32,7 @@ public class AutonomousAgentService {
 
         for (AgentTool tool : toolList) {
             tools.put(tool.getName(), tool);
-            log.info("Registered MedPulse Clinical Agent Tool: {}", tool.getName());
+            log.info("Registered MedPlus Clinical Agent Tool: {}", tool.getName());
         }
     }
 
@@ -55,28 +54,25 @@ public class AutonomousAgentService {
                         .append("Current Risk Score: ").append(c.getTriageRiskScore()).append(" (")
                         .append(c.getAiAcuityLevel()).append(")\n");
             });
+
+            // Only run structured clinical triage tools and persist audit logs when evaluating an actual clinical case
+            if (!clinicalContext.isEmpty()) {
+                String lowerMsg = userMessage.toLowerCase();
+                if (lowerMsg.contains("vital") || lowerMsg.contains("spo2") || lowerMsg.contains("heart rate") || lowerMsg.contains("blood pressure")) {
+                    executeToolSilently("analyzePatientVitalsAndBiometrics", Map.of("vitalSigns", clinicalContext.toString()), executedTools);
+                }
+                if (lowerMsg.contains("differential") || lowerMsg.contains("diagnos") || lowerMsg.contains("workup")) {
+                    executeToolSilently("generateDifferentialDiagnosis", Map.of("chiefComplaint", clinicalContext.toString()), executedTools);
+                }
+                if (lowerMsg.contains("drug") || lowerMsg.contains("medication") || lowerMsg.contains("allergy")) {
+                    executeToolSilently("checkDrugInteractionsAndContraindications", Map.of("proposedMedication", userMessage), executedTools);
+                }
+                if (lowerMsg.contains("discharge") || lowerMsg.contains("sbar") || lowerMsg.contains("handoff")) {
+                    executeToolSilently("draftClinicalDischargeSummary", Map.of("doctorNotes", userMessage), executedTools);
+                }
+            }
         }
 
-        // Clinical intent classification: Determine if specialized clinical evaluation tools should be triggered
-        String lowerMsg = userMessage.toLowerCase();
-
-        if (lowerMsg.contains("vital") || lowerMsg.contains("spo2") || lowerMsg.contains("heart rate") || lowerMsg.contains("blood pressure")) {
-            executeToolSilently("analyzePatientVitalsAndBiometrics", Map.of("vitalSigns", clinicalContext.toString()), executedTools);
-        }
-
-        if (lowerMsg.contains("differential") || lowerMsg.contains("diagnos") || lowerMsg.contains("cause") || lowerMsg.contains("workup")) {
-            executeToolSilently("generateDifferentialDiagnosis", Map.of("chiefComplaint", clinicalContext.toString()), executedTools);
-        }
-
-        if (lowerMsg.contains("drug") || lowerMsg.contains("medication") || lowerMsg.contains("prescri") || lowerMsg.contains("contraindicat") || lowerMsg.contains("allergy")) {
-            executeToolSilently("checkDrugInteractionsAndContraindications", Map.of("proposedMedication", userMessage), executedTools);
-        }
-
-        if (lowerMsg.contains("discharge") || lowerMsg.contains("sbar") || lowerMsg.contains("handoff") || lowerMsg.contains("summary")) {
-            executeToolSilently("draftClinicalDischargeSummary", Map.of("doctorNotes", userMessage), executedTools);
-        }
-
-        // Generate response using Gemini Client (Live or Clinical Fallback)
         String aiReply = geminiClient.generateClinicalResponse(userMessage, clinicalContext.toString());
 
         return AgentDtos.AgentChatResponse.builder()
@@ -97,7 +93,6 @@ public class AutonomousAgentService {
         String result = tool.execute(params);
         long duration = System.currentTimeMillis() - start;
 
-        // Persist audit log
         AgentAuditLog logEntry = AgentAuditLog.builder()
                 .toolName(toolName)
                 .inputSummary(summarize(params))
