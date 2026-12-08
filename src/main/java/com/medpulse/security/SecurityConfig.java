@@ -89,6 +89,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/appointments").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/appointments/availability").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/appointments/ref/**").permitAll()
+                        .requestMatchers(HttpMethod.PATCH, "/api/appointments/ref/*/cancel").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/agent/config").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/agent/chat").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()

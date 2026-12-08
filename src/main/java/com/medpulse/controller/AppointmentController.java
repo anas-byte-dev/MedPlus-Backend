@@ -3,6 +3,7 @@ package com.medpulse.controller;
 import com.medpulse.dto.AppointmentDtos.AppointmentResponse;
 import com.medpulse.dto.AppointmentDtos.AvailabilityResponse;
 import com.medpulse.dto.AppointmentDtos.BookAppointmentRequest;
+import com.medpulse.dto.AppointmentDtos.CancelByRefRequest;
 import com.medpulse.dto.AppointmentDtos.UpdateStatusRequest;
 import com.medpulse.service.AppointmentService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -77,5 +78,14 @@ public class AppointmentController {
     @Operation(summary = "Cancel a consultation appointment and release the slot")
     public ResponseEntity<AppointmentResponse> cancelAppointment(@PathVariable Long id) {
         return ResponseEntity.ok(appointmentService.cancelAppointment(id));
+    }
+
+    @PatchMapping("/ref/{bookingRef}/cancel")
+    @Operation(summary = "Cancel a booking by reference after verifying registered phone number, releasing the slot")
+    public ResponseEntity<AppointmentResponse> cancelByReference(
+            @PathVariable String bookingRef,
+            @Valid @RequestBody CancelByRefRequest request
+    ) {
+        return ResponseEntity.ok(appointmentService.cancelAppointmentByReference(bookingRef, request.getPatientPhone()));
     }
 }

@@ -309,6 +309,38 @@ public class AppointmentService {
         return mapAllToResponse(List.of(saved)).get(0);
     }
 
+    @Transactional
+    public AppointmentResponse cancelAppointmentByReference(String bookingRef, String patientPhone) {
+        if (bookingRef == null || bookingRef.isBlank()) {
+            throw new BadRequestException("Booking reference is required.");
+        }
+        Appointment apt = appointmentRepository.findByBookingReference(bookingRef.trim())
+                .orElseThrow(() -> new ResourceNotFoundException("Appointment not found with booking reference: " + bookingRef));
+
+        if ("COMPLETED".equalsIgnoreCase(apt.getStatus())) {
+            throw new BadRequestException("Completed consultations cannot be cancelled.");
+        }
+
+        String providedDigits = normalizeLast10Digits(patientPhone);
+        String expectedDigits = normalizeLast10Digits(apt.getPatientPhone());
+        if (providedDigits.isEmpty() || !providedDigits.equals(expectedDigits)) {
+            throw new AccessDeniedException("The mobile number does not match the registered booking contact.");
+        }
+
+        apt.setStatus("CANCELLED");
+        apt.setActiveSlotKey(null);
+        Appointment saved = appointmentRepository.saveAndFlush(apt);
+        log.info("Guest cancelled booking {} — released slot {} for doctorId={} on {}",
+                apt.getBookingReference(), apt.getTimeSlot(), apt.getDoctorId(), apt.getAppointmentDate());
+        return mapAllToResponse(List.of(saved)).get(0);
+    }
+
+    private String normalizeLast10Digits(String phone) {
+        if (phone == null) return "";
+        String digits = phone.replaceAll("\\D", "");
+        return digits.length() > 10 ? digits.substring(digits.length() - 10) : digits;
+    }
+
     public static String buildActiveSlotKey(Long doctorId, LocalDate date, String normalizedSlot) {
         return doctorId + "|" + date + "|" + normalizedSlot;
     }

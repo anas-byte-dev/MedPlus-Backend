@@ -221,4 +221,44 @@ class MedpulseConcurrencyAndBookingTests {
         mockMvc.perform(post("/api/appointments").contentType(MediaType.APPLICATION_JSON).content(sundayPayload))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    void guestCanCancelByReferenceWithPhoneAndReopenSlot() throws Exception {
+        LocalDate targetSaturday = LocalDate.now().with(TemporalAdjusters.next(DayOfWeek.SATURDAY)).plusWeeks(2);
+        String slot = "10:30 AM";
+
+        String guestPayload = objectMapper.writeValueAsString(Map.of(
+                "doctorId", 1,
+                "patientName", "Walk-In Guest",
+                "patientPhone", "+91 72569 96846",
+                "appointmentDate", targetSaturday.toString(),
+                "timeSlot", slot
+        ));
+
+        MvcResult bookedRes = mockMvc.perform(post("/api/appointments")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(guestPayload))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String bookingRef = objectMapper.readTree(bookedRes.getResponse().getContentAsString()).get("bookingReference").asText();
+
+        // Wrong phone is rejected with 403
+        mockMvc.perform(patch("/api/appointments/ref/" + bookingRef + "/cancel")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("patientPhone", "9999999999"))))
+                .andExpect(status().isForbidden());
+
+        // Registered phone succeeds (even formatted differently) and re-opens the slot
+        mockMvc.perform(patch("/api/appointments/ref/" + bookingRef + "/cancel")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("patientPhone", "7256996846"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        mockMvc.perform(get("/api/appointments/availability")
+                        .param("doctorId", "1")
+                        .param("date", targetSaturday.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.slots[?(@.time == '" + slot + "')].available", hasItem(true)));
+    }
 }

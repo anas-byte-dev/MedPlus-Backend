@@ -85,6 +85,14 @@ public class AppointmentDtos {
     @Data
     @NoArgsConstructor
     @AllArgsConstructor
+    public static class CancelByRefRequest {
+        @NotBlank(message = "Registered mobile phone number is required to cancel")
+        private String patientPhone;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
     @Builder
     public static class SlotStatusDto {
         private String time;
