@@ -34,3 +34,5 @@ build/
 ### VS Code ###
 .vscode/
 docs/
+CREDENTIALS_PRIVATE/
+*_CREDENTIALS*.md

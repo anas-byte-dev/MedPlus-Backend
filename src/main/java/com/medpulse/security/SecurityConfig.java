@@ -86,7 +86,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/auth/login", "/api/auth/register").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/departments", "/api/departments/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/doctors", "/api/doctors/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/appointments").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/appointments").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/appointments/availability").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/appointments/ref/**").permitAll()
                         .requestMatchers(HttpMethod.PATCH, "/api/appointments/ref/*/cancel").permitAll()

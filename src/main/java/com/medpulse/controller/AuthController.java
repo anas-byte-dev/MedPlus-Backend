@@ -107,4 +107,24 @@ public class AuthController {
         Role newRole = Role.valueOf(body.get("role").trim().toUpperCase());
         return ResponseEntity.ok(authService.adminUpdateUserRole(id, newRole));
     }
+
+    @PatchMapping("/admin/users/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Update user profile details, role, or reset password (Admin only)")
+    public ResponseEntity<AuthDtos.UserDto> adminUpdateUser(
+            @PathVariable java.util.UUID id,
+            @RequestBody AuthDtos.AdminUpdateUserRequest request
+    ) {
+        return ResponseEntity.ok(authService.adminUpdateUser(id, request));
+    }
+
+    @DeleteMapping("/admin/hospitals")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Remove a hospital facility and remove/unlink its doctors (Admin only)")
+    public ResponseEntity<java.util.Map<String, Object>> adminRemoveHospital(
+            @RequestParam String hospital,
+            @RequestParam(defaultValue = "false") boolean removeDoctors
+    ) {
+        return ResponseEntity.ok(authService.adminRemoveHospital(hospital, removeDoctors));
+    }
 }

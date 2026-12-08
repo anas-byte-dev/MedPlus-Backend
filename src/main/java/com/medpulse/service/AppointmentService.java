@@ -227,7 +227,27 @@ public class AppointmentService {
     public AppointmentResponse getByBookingReference(String ref) {
         Appointment apt = appointmentRepository.findByBookingReference(ref.trim())
                 .orElseThrow(() -> new ResourceNotFoundException("Appointment not found with booking reference: " + ref));
-        return mapAllToResponse(List.of(apt)).get(0);
+        AppointmentResponse response = mapAllToResponse(List.of(apt)).get(0);
+        // Mask personal phone/email for unauthenticated Track Pass lookups to prevent PII exposure
+        if (authService.getCurrentAuthenticatedUser() == null) {
+            response.setPatientPhone(maskPhone(response.getPatientPhone()));
+            response.setPatientEmail(maskEmail(response.getPatientEmail()));
+        }
+        return response;
+    }
+
+    private String maskPhone(String phone) {
+        if (phone == null || phone.isBlank()) return null;
+        String digits = phone.replaceAll("\\D", "");
+        if (digits.length() < 4) return "****";
+        return "******" + digits.substring(digits.length() - 4);
+    }
+
+    private String maskEmail(String email) {
+        if (email == null || !email.contains("@")) return null;
+        int at = email.indexOf('@');
+        if (at <= 1) return "***" + email.substring(at);
+        return email.charAt(0) + "***" + email.substring(at);
     }
 
     @Transactional
@@ -337,10 +357,24 @@ public class AppointmentService {
 
     @Transactional
     public void deleteAppointmentByAdmin(Long id) {
+        User actor = authService.getCurrentAuthenticatedUser();
+        if (actor == null) {
+            throw new AccessDeniedException("Authentication required.");
+        }
         Appointment apt = appointmentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Appointment not found with ID: " + id));
+
+        if (actor.getRole() == Role.ROLE_DOCTOR) {
+            boolean ownsDoctor = actor.getDoctorId() != null && actor.getDoctorId().equals(apt.getDoctorId());
+            if (!ownsDoctor) {
+                throw new AccessDeniedException("Doctors may only remove appointments within their own OPD queue.");
+            }
+        } else if (actor.getRole() != Role.ROLE_ADMIN) {
+            throw new AccessDeniedException("You do not have permission to delete appointments.");
+        }
+
         appointmentRepository.delete(apt);
-        log.info("Admin deleted appointment id={} ref={}", apt.getId(), apt.getBookingReference());
+        log.info("Removed appointment id={} ref={} by user={} ({})", apt.getId(), apt.getBookingReference(), actor.getEmail(), actor.getRole());
     }
 
     private String normalizeLast10Digits(String phone) {

@@ -4,6 +4,7 @@ import com.medpulse.model.*;
 import com.medpulse.repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
@@ -24,6 +25,18 @@ public class DataInitializer implements CommandLineRunner {
     private final AppointmentRepository appointmentRepository;
     private final PasswordEncoder passwordEncoder;
 
+    @Value("${medpulse.seed.demo-users:false}")
+    private boolean seedDemoUsers;
+
+    @Value("${medpulse.admin.name:Anas Admin}")
+    private String adminName;
+
+    @Value("${medpulse.admin.email:}")
+    private String adminEmail;
+
+    @Value("${medpulse.admin.password:}")
+    private String adminPassword;
+
     @Override
     public void run(String... args) {
         try {
@@ -40,9 +53,26 @@ public class DataInitializer implements CommandLineRunner {
             return;
         }
 
-        log.info("Seeding MedPulse AI Clinical Healthcare demo data...");
+        if (adminEmail != null && !adminEmail.isBlank() && adminPassword != null && !adminPassword.isBlank()) {
+            userRepository.save(User.builder()
+                    .fullName(adminName)
+                    .email(adminEmail.trim().toLowerCase())
+                    .phone("+91 7256996846")
+                    .password(passwordEncoder.encode(adminPassword))
+                    .role(Role.ROLE_ADMIN)
+                    .departmentName("Central Health Network Administration")
+                    .medicalLicense("ADMIN-ROOT-01")
+                    .build());
+        }
 
-        // 1. Seed Core Role Accounts (Patient, Doctor, Hospital, Admin)
+        if (!seedDemoUsers) {
+            log.info("Demo user seeding disabled (production mode).");
+            return;
+        }
+
+        log.info("Seeding MedPulse AI Clinical Healthcare test/demo data...");
+
+        // 1. Seed Test/Demo Role Accounts (only when medpulse.seed.demo-users=true)
         userRepository.save(User.builder()
                 .fullName("Rameshwar Sharma")
                 .email("patient@medplus.com")
@@ -51,29 +81,9 @@ public class DataInitializer implements CommandLineRunner {
                 .role(Role.ROLE_PATIENT)
                 .build());
 
-        userRepository.save(User.builder()
-                .fullName("John Doe")
-                .email("patient@medpulse.ai")
-                .phone("+91 98765 43210")
-                .password(passwordEncoder.encode("password123"))
-                .role(Role.ROLE_PATIENT)
-                .build());
-
         User doctor = userRepository.save(User.builder()
                 .fullName("Dr. Navneet Kumar")
                 .email("doctor@medplus.com")
-                .phone("+91 94312 00111")
-                .password(passwordEncoder.encode("password123"))
-                .role(Role.ROLE_DOCTOR)
-                .doctorId(1L)
-                .hospital("Dr. Navneet Kumar Specialist Clinic")
-                .departmentName("Physician / Neuro, Diabetes, Liver & Thyroid")
-                .medicalLicense("MCI-8420-NK")
-                .build());
-
-        userRepository.save(User.builder()
-                .fullName("Dr. Navneet Kumar")
-                .email("doctor@medpulse.ai")
                 .phone("+91 94312 00111")
                 .password(passwordEncoder.encode("password123"))
                 .role(Role.ROLE_DOCTOR)
@@ -102,37 +112,6 @@ public class DataInitializer implements CommandLineRunner {
                 .hospital("AIIMS Patna")
                 .departmentName("Hospital Administration & Resource Allocation")
                 .medicalLicense("HOSP-AIIMS-PAT")
-                .build());
-
-        userRepository.save(User.builder()
-                .fullName("Prasad Hospital Administration")
-                .email("hospital@medpulse.ai")
-                .phone("+91 621 224 5566")
-                .password(passwordEncoder.encode("password123"))
-                .role(Role.ROLE_HOSPITAL)
-                .hospital("Prasad Hospital")
-                .departmentName("Hospital Operations")
-                .medicalLicense("HOSP-REG-4821")
-                .build());
-
-        userRepository.save(User.builder()
-                .fullName("Anas Siddiqui (System Administrator)")
-                .email("admin@medplus.com")
-                .phone("+91 7256996846")
-                .password(passwordEncoder.encode("password123"))
-                .role(Role.ROLE_ADMIN)
-                .departmentName("Central Health Network Administration")
-                .medicalLicense("ADMIN-ROOT-01")
-                .build());
-
-        userRepository.save(User.builder()
-                .fullName("Anas Siddiqui (Administrator)")
-                .email("admin@medpulse.ai")
-                .phone("+91 7256996846")
-                .password(passwordEncoder.encode("password123"))
-                .role(Role.ROLE_ADMIN)
-                .departmentName("Hospital Informatics")
-                .medicalLicense("SYS-ADMIN-01")
                 .build());
 
         // 2. Seed Medical Departments

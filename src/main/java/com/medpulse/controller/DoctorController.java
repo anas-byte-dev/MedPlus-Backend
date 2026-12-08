@@ -83,6 +83,13 @@ public class DoctorController {
         return ResponseEntity.ok(doctorService.createDoctor(doctor));
     }
 
+    @PatchMapping("/{id}")
+    @PreAuthorize("hasAnyRole('HOSPITAL', 'ADMIN')")
+    @Operation(summary = "Update a specialist doctor profile (scoped to hospital or Admin)")
+    public ResponseEntity<Doctor> updateDoctor(@PathVariable Long id, @RequestBody Doctor updates) {
+        return ResponseEntity.ok(doctorService.updateDoctorAuthorized(id, updates));
+    }
+
     @PatchMapping("/{id}/verify")
     @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Verify or unverify a specialist doctor (Admin only)")
@@ -95,8 +102,8 @@ public class DoctorController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
-    @Operation(summary = "Remove a specialist doctor from directory (Admin only)")
+    @PreAuthorize("hasAnyRole('HOSPITAL', 'ADMIN')")
+    @Operation(summary = "Remove a specialist doctor from directory (own Hospital or Admin)")
     public ResponseEntity<Void> deleteDoctor(@PathVariable Long id) {
         doctorService.deleteDoctor(id);
         return ResponseEntity.noContent().build();

@@ -267,7 +267,16 @@ class MedpulseSecurityAndApiTests {
                 "symptoms", "Routine follow-up check"
         ));
 
+        String ownerToken = loginAndGetToken("patient@medplus.com", "password123");
+
+        // Unauthenticated booking must be rejected with 401
+        mockMvc.perform(post("/api/appointments")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bookingPayload))
+                .andExpect(status().isUnauthorized());
+
         MvcResult createResult = mockMvc.perform(post("/api/appointments")
+                        .header("Authorization", "Bearer " + ownerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(bookingPayload))
                 .andExpect(status().isCreated())
@@ -280,11 +289,12 @@ class MedpulseSecurityAndApiTests {
 
         // Duplicate slot reservation must return HTTP 409 Conflict
         mockMvc.perform(post("/api/appointments")
+                        .header("Authorization", "Bearer " + ownerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(bookingPayload))
                 .andExpect(status().isConflict());
 
-        // Booking reference lookup works
+        // Booking reference lookup works (masks PII for unauthenticated requests)
         mockMvc.perform(get("/api/appointments/ref/" + bookingRef))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.bookingReference").value(bookingRef));
@@ -306,7 +316,6 @@ class MedpulseSecurityAndApiTests {
                 .andExpect(status().isForbidden());
 
         // Owner patient can view and cancel their own appointment
-        String ownerToken = loginAndGetToken("patient@medplus.com", "password123");
         mockMvc.perform(get("/api/appointments")
                         .header("Authorization", "Bearer " + ownerToken))
                 .andExpect(status().isOk())

@@ -54,6 +54,7 @@ class MedpulseConcurrencyAndBookingTests {
         LocalDate targetMonday = LocalDate.now().with(TemporalAdjusters.next(DayOfWeek.MONDAY)).plusWeeks(2);
         String targetSlot = "12:00 PM";
         int threadCount = 10;
+        String token = loginPatient();
 
         ExecutorService pool = Executors.newFixedThreadPool(threadCount);
         CountDownLatch readyLatch = new CountDownLatch(threadCount);
@@ -75,6 +76,7 @@ class MedpulseConcurrencyAndBookingTests {
                 readyLatch.countDown();
                 startLatch.await(5, TimeUnit.SECONDS);
                 return mockMvc.perform(post("/api/appointments")
+                                .header("Authorization", "Bearer " + token)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(payload))
                         .andReturn()
@@ -111,6 +113,7 @@ class MedpulseConcurrencyAndBookingTests {
     void differentDoctorsCanBeBookedAtSameDateAndTimeSlot() throws Exception {
         LocalDate targetWednesday = LocalDate.now().with(TemporalAdjusters.next(DayOfWeek.WEDNESDAY)).plusWeeks(2);
         String sharedSlot = "11:00 AM";
+        String token = loginPatient();
 
         String payloadDoc1 = objectMapper.writeValueAsString(Map.of(
                 "doctorId", 1,
@@ -127,9 +130,9 @@ class MedpulseConcurrencyAndBookingTests {
                 "timeSlot", sharedSlot
         ));
 
-        mockMvc.perform(post("/api/appointments").contentType(MediaType.APPLICATION_JSON).content(payloadDoc1))
+        mockMvc.perform(post("/api/appointments").header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON).content(payloadDoc1))
                 .andExpect(status().isCreated());
-        mockMvc.perform(post("/api/appointments").contentType(MediaType.APPLICATION_JSON).content(payloadDoc2))
+        mockMvc.perform(post("/api/appointments").header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON).content(payloadDoc2))
                 .andExpect(status().isCreated());
     }
 
@@ -157,6 +160,7 @@ class MedpulseConcurrencyAndBookingTests {
                 "timeSlot", slot
         ));
         MvcResult bookedRes = mockMvc.perform(post("/api/appointments")
+                        .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isCreated())
@@ -185,6 +189,7 @@ class MedpulseConcurrencyAndBookingTests {
                 .andExpect(jsonPath("$.slots[?(@.time == '" + slot + "')].available", hasItem(true)));
 
         mockMvc.perform(post("/api/appointments")
+                        .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isCreated());
@@ -192,6 +197,7 @@ class MedpulseConcurrencyAndBookingTests {
 
     @Test
     void rejectsPastDateAndDoctorOffDayBookings() throws Exception {
+        String token = loginPatient();
         LocalDate yesterday = LocalDate.now().minusDays(1);
         String pastPayload = objectMapper.writeValueAsString(Map.of(
                 "doctorId", 1,
@@ -200,7 +206,7 @@ class MedpulseConcurrencyAndBookingTests {
                 "appointmentDate", yesterday.toString(),
                 "timeSlot", "10:00 AM"
         ));
-        mockMvc.perform(post("/api/appointments").contentType(MediaType.APPLICATION_JSON).content(pastPayload))
+        mockMvc.perform(post("/api/appointments").header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON).content(pastPayload))
                 .andExpect(status().isBadRequest());
 
         // Doctor 1 ("Mon - Sat") is off on Sunday
@@ -218,12 +224,13 @@ class MedpulseConcurrencyAndBookingTests {
                 "appointmentDate", nextSunday.toString(),
                 "timeSlot", "10:00 AM"
         ));
-        mockMvc.perform(post("/api/appointments").contentType(MediaType.APPLICATION_JSON).content(sundayPayload))
+        mockMvc.perform(post("/api/appointments").header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON).content(sundayPayload))
                 .andExpect(status().isBadRequest());
     }
 
     @Test
     void guestCanCancelByReferenceWithPhoneAndReopenSlot() throws Exception {
+        String token = loginPatient();
         LocalDate targetSaturday = LocalDate.now().with(TemporalAdjusters.next(DayOfWeek.SATURDAY)).plusWeeks(2);
         String slot = "10:30 AM";
 
@@ -236,6 +243,7 @@ class MedpulseConcurrencyAndBookingTests {
         ));
 
         MvcResult bookedRes = mockMvc.perform(post("/api/appointments")
+                        .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(guestPayload))
                 .andExpect(status().isCreated())

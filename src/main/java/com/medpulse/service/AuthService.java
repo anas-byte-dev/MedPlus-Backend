@@ -97,6 +97,8 @@ public class AuthService {
         }
 
         String hospitalName = nonBlankOrNull(request.getHospital());
+        String country = nonBlankOrNull(request.getCountry()) != null ? request.getCountry().trim() : "India";
+        String state = nonBlankOrNull(request.getState());
         String city = nonBlankOrNull(request.getCity()) != null ? request.getCity().trim() : "Muzaffarpur";
         String departmentName = nonBlankOrNull(request.getDepartmentName());
         Long linkedDoctorId = request.getDoctorId();
@@ -122,6 +124,8 @@ public class AuthService {
                 Doctor newDoctor = Doctor.builder()
                         .name(docName)
                         .specialty(specialty)
+                        .country(country)
+                        .state(state)
                         .city(city)
                         .hospital(effectiveHospital)
                         .address(nonBlankOrNull(request.getAddress()) != null ? request.getAddress().trim() : city)
@@ -204,6 +208,8 @@ public class AuthService {
             Doctor patch = Doctor.builder()
                     .name(savedUser.getFullName())
                     .specialty(nonBlankOrNull(request.getSpecialty()))
+                    .country(nonBlankOrNull(request.getCountry()))
+                    .state(nonBlankOrNull(request.getState()))
                     .city(nonBlankOrNull(request.getCity()))
                     .hospital(nonBlankOrNull(request.getHospital()))
                     .address(request.getAddress())
@@ -250,6 +256,60 @@ public class AuthService {
                 .orElseThrow(() -> new com.medpulse.exception.ResourceNotFoundException("User not found with ID: " + id));
         target.setRole(newRole);
         return toUserDto(userRepository.save(target));
+    }
+
+    @Transactional
+    public AuthDtos.UserDto adminUpdateUser(UUID id, AuthDtos.AdminUpdateUserRequest req) {
+        User current = getCurrentAuthenticatedUser();
+        User target = userRepository.findById(id)
+                .orElseThrow(() -> new com.medpulse.exception.ResourceNotFoundException("User not found with ID: " + id));
+
+        if (req.getRole() != null) {
+            if (current != null && current.getId().equals(id) && req.getRole() != Role.ROLE_ADMIN) {
+                throw new BadRequestException("You cannot demote your own active administrator account.");
+            }
+            target.setRole(req.getRole());
+        }
+        if (nonBlankOrNull(req.getFullName()) != null) target.setFullName(req.getFullName().trim());
+        if (nonBlankOrNull(req.getEmail()) != null) {
+            String nextEmail = req.getEmail().trim().toLowerCase();
+            if (!nextEmail.equalsIgnoreCase(target.getEmail()) && userRepository.existsByEmail(nextEmail)) {
+                throw new BadRequestException("Email is already registered: " + nextEmail);
+            }
+            target.setEmail(nextEmail);
+        }
+        if (req.getPhone() != null) target.setPhone(nonBlankOrNull(req.getPhone()));
+        if (req.getHospital() != null) target.setHospital(nonBlankOrNull(req.getHospital()));
+        if (req.getDepartmentName() != null) target.setDepartmentName(nonBlankOrNull(req.getDepartmentName()));
+        if (req.getMedicalLicense() != null) target.setMedicalLicense(nonBlankOrNull(req.getMedicalLicense()));
+        if (nonBlankOrNull(req.getNewPassword()) != null) {
+            if (req.getNewPassword().trim().length() < 6) {
+                throw new BadRequestException("New password must be at least 6 characters.");
+            }
+            target.setPassword(passwordEncoder.encode(req.getNewPassword().trim()));
+        }
+        return toUserDto(userRepository.save(target));
+    }
+
+    @Transactional
+    public java.util.Map<String, Object> adminRemoveHospital(String hospitalName, boolean removeDoctors) {
+        if (hospitalName == null || hospitalName.isBlank()) {
+            throw new BadRequestException("Hospital name is required.");
+        }
+        String trimmed = hospitalName.trim();
+        int removedUsers = 0;
+        for (User u : userRepository.findByRole(Role.ROLE_HOSPITAL)) {
+            if (u.getHospital() != null && u.getHospital().equalsIgnoreCase(trimmed)) {
+                userRepository.delete(u);
+                removedUsers++;
+            }
+        }
+        int affectedDoctors = doctorService.removeOrUnlinkHospitalDoctors(trimmed, removeDoctors);
+        return java.util.Map.of(
+                "hospital", trimmed,
+                "removedHospitalAccounts", removedUsers,
+                "affectedDoctors", affectedDoctors
+        );
     }
 
     public User getCurrentAuthenticatedUser() {

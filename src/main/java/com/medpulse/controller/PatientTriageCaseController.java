@@ -23,6 +23,7 @@ public class PatientTriageCaseController {
     private final PatientTriageCaseService triageCaseService;
 
     @PostMapping
+    @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Submit new patient arrival for triage")
     public ResponseEntity<TriageDtos.PatientCaseResponse> submitTriageCase(@Valid @RequestBody TriageDtos.CreatePatientCaseRequest request) {
         return new ResponseEntity<>(triageCaseService.submitTriageCase(request), HttpStatus.CREATED);
@@ -45,6 +46,7 @@ public class PatientTriageCaseController {
     }
 
     @GetMapping("/my-cases")
+    @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Get clinical cases admitted by current authenticated user")
     public ResponseEntity<List<TriageDtos.PatientCaseResponse>> getMyCases() {
         return ResponseEntity.ok(triageCaseService.getMyCases());

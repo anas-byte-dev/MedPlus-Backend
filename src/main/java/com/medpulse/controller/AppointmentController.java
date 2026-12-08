@@ -40,7 +40,8 @@ public class AppointmentController {
     }
 
     @PostMapping
-    @Operation(summary = "Atomically book a consultation appointment slot with a specialist doctor")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Atomically book a consultation appointment slot with a specialist doctor (sign-in required)")
     public ResponseEntity<AppointmentResponse> bookAppointment(@Valid @RequestBody BookAppointmentRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(appointmentService.bookAppointment(request));
     }
@@ -90,8 +91,8 @@ public class AppointmentController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
-    @Operation(summary = "Permanently remove an appointment record (Admin only)")
+    @PreAuthorize("hasAnyRole('DOCTOR', 'ADMIN')")
+    @Operation(summary = "Remove an appointment record (own Doctor OPD queue or Admin)")
     public ResponseEntity<Void> deleteAppointment(@PathVariable Long id) {
         appointmentService.deleteAppointmentByAdmin(id);
         return ResponseEntity.noContent().build();

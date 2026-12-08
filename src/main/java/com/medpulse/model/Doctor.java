@@ -39,6 +39,12 @@ public class Doctor {
     @Column(nullable = false)
     private String city; // "Muzaffarpur", "Patna", "Delhi"
 
+    @Column(length = 120)
+    private String state;
+
+    @Column(length = 120)
+    private String country;
+
     @NotBlank(message = "Hospital affiliation is required")
     @Column(nullable = false)
     private String hospital; // e.g. "AIIMS New Delhi", "AIIMS Patna", "IGIMS Patna", "Prasad Hospital", "Jay Prabha Medanta", "Khan Healthcare"

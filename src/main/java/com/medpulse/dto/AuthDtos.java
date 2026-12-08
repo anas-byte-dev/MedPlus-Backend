@@ -51,6 +51,8 @@ public class AuthDtos {
         private Long doctorId;
 
         // Optional onboarding metadata for ROLE_DOCTOR & ROLE_HOSPITAL
+        private String country;
+        private String state;
         private String city;
         private String address;
         private String specialty;
@@ -72,6 +74,8 @@ public class AuthDtos {
         private String hospital;
         private String departmentName;
         private String medicalLicense;
+        private String country;
+        private String state;
         private String city;
         private String address;
         private String specialty;
@@ -81,6 +85,21 @@ public class AuthDtos {
         private Integer consultationFee;
         private String availableDays;
         private String availableTimeSlots;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class AdminUpdateUserRequest {
+        private String fullName;
+        private String email;
+        private String phone;
+        private Role role;
+        private String hospital;
+        private String departmentName;
+        private String medicalLicense;
+        private String newPassword;
     }
 
     @Getter
