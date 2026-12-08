@@ -15,7 +15,7 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
 
     List<Appointment> findAllByPatientPhoneOrderByAppointmentDateDesc(String patientPhone);
 
-    List<Appointment> findAllByPatientEmailOrderByAppointmentDateDesc(String patientEmail);
+    List<Appointment> findAllByPatientEmailIgnoreCaseOrderByAppointmentDateDesc(String patientEmail);
 
     List<Appointment> findAllByHospitalContainingIgnoreCaseOrderByAppointmentDateDesc(String hospital);
 
@@ -24,4 +24,7 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
     List<Appointment> findAllByOrderByAppointmentDateDesc();
 
     List<Appointment> findAllByAppointmentDateAndDoctorId(LocalDate appointmentDate, Long doctorId);
+
+    boolean existsByDoctorIdAndAppointmentDateAndTimeSlotAndStatusNot(
+            Long doctorId, LocalDate appointmentDate, String timeSlot, String status);
 }

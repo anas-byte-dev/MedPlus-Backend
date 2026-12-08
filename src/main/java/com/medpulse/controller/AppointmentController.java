@@ -10,6 +10,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -29,7 +30,8 @@ public class AppointmentController {
     }
 
     @GetMapping
-    @Operation(summary = "List all consultations / appointments with optional role-based filters")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "List consultations scoped to the authenticated user's role")
     public ResponseEntity<List<AppointmentResponse>> getAllAppointments(
             @RequestParam(required = false) String phone,
             @RequestParam(required = false) String email,
@@ -46,7 +48,8 @@ public class AppointmentController {
     }
 
     @PatchMapping("/{id}/status")
-    @Operation(summary = "Update consultation appointment status")
+    @PreAuthorize("hasAnyRole('DOCTOR', 'HOSPITAL', 'ADMIN')")
+    @Operation(summary = "Update consultation appointment status (Doctor / Hospital / Admin)")
     public ResponseEntity<AppointmentResponse> updateStatus(
             @PathVariable Long id,
             @Valid @RequestBody UpdateStatusRequest request
@@ -55,7 +58,8 @@ public class AppointmentController {
     }
 
     @PatchMapping("/{id}/cancel")
-    @Operation(summary = "Cancel a consultation appointment")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Cancel a consultation appointment (Owner patient or clinical staff)")
     public ResponseEntity<AppointmentResponse> cancelAppointment(@PathVariable Long id) {
         return ResponseEntity.ok(appointmentService.cancelAppointment(id));
     }
