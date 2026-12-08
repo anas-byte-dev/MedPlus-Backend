@@ -1,8 +1,11 @@
 package com.medpulse.service;
 
 import com.medpulse.dto.AppointmentDtos.AppointmentResponse;
+import com.medpulse.dto.AppointmentDtos.AvailabilityResponse;
 import com.medpulse.dto.AppointmentDtos.BookAppointmentRequest;
+import com.medpulse.dto.AppointmentDtos.SlotStatusDto;
 import com.medpulse.exception.BadRequestException;
+import com.medpulse.exception.ConflictException;
 import com.medpulse.exception.ResourceNotFoundException;
 import com.medpulse.model.Appointment;
 import com.medpulse.model.Doctor;
@@ -12,11 +15,15 @@ import com.medpulse.repository.AppointmentRepository;
 import com.medpulse.repository.DoctorRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.function.Function;
@@ -27,6 +34,8 @@ import java.util.stream.Collectors;
 @Slf4j
 public class AppointmentService {
 
+    public static final ZoneId CLINIC_ZONE = ZoneId.of("Asia/Kolkata");
+    private static final int SLOT_DURATION_MINUTES = 30;
     private static final DateTimeFormatter BOOKING_TIME_FORMATTER = DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a");
 
     private final AppointmentRepository appointmentRepository;
@@ -34,16 +43,87 @@ public class AppointmentService {
     private final AuthService authService;
     private final SecureRandom random = new SecureRandom();
 
+    @Transactional(readOnly = true)
+    public AvailabilityResponse getDoctorAvailability(Long doctorId, LocalDate date) {
+        Doctor doctor = doctorRepository.findById(doctorId)
+                .orElseThrow(() -> new ResourceNotFoundException("Specialist Doctor not found with ID: " + doctorId));
+
+        LocalDate today = LocalDate.now(CLINIC_ZONE);
+        LocalDate targetDate = date != null ? date : today;
+        if (targetDate.isBefore(today)) {
+            throw new BadRequestException("Cannot check appointment availability for a past date.");
+        }
+
+        boolean availableOnDay = ScheduleSlotParser.isDoctorAvailableOnDay(doctor.getAvailableDays(), targetDate);
+        List<String> scheduleSlots = ScheduleSlotParser.generateSlotsForSchedule(doctor.getAvailableTimeSlots());
+
+        Set<String> bookedSlots = appointmentRepository
+                .findAllByDoctorIdAndAppointmentDateAndStatusNot(doctorId, targetDate, "CANCELLED")
+                .stream()
+                .map(a -> ScheduleSlotParser.normalizeSlotString(a.getTimeSlot()))
+                .collect(Collectors.toSet());
+
+        LocalTime nowClinic = LocalTime.now(CLINIC_ZONE);
+        boolean isToday = targetDate.equals(today);
+
+        List<SlotStatusDto> slotStatuses = scheduleSlots.stream().map(slot -> {
+            if (!availableOnDay) {
+                return SlotStatusDto.builder().time(slot).available(false).reason("DOCTOR_OFF_DAY").build();
+            }
+            if (bookedSlots.contains(slot)) {
+                return SlotStatusDto.builder().time(slot).available(false).reason("BOOKED").build();
+            }
+            LocalTime slotTime = ScheduleSlotParser.parseTimeToken(slot);
+            if (isToday && slotTime != null && !slotTime.isAfter(nowClinic)) {
+                return SlotStatusDto.builder().time(slot).available(false).reason("PAST_TIME").build();
+            }
+            return SlotStatusDto.builder().time(slot).available(true).reason("AVAILABLE").build();
+        }).toList();
+
+        return AvailabilityResponse.builder()
+                .doctorId(doctor.getId())
+                .doctorName(doctor.getName())
+                .date(targetDate)
+                .timezone(CLINIC_ZONE.getId())
+                .availableDays(doctor.getAvailableDays())
+                .availableTimeSlots(doctor.getAvailableTimeSlots())
+                .slotDurationMinutes(SLOT_DURATION_MINUTES)
+                .doctorAvailableOnDate(availableOnDay)
+                .slots(slotStatuses)
+                .build();
+    }
+
     @Transactional
     public AppointmentResponse bookAppointment(BookAppointmentRequest request) {
-        Doctor doctor = doctorRepository.findById(request.getDoctorId())
+        // Acquire a row-level PESSIMISTIC_WRITE lock on the doctor row so concurrent bookings for the same doctor serialize cleanly,
+        // while bookings for different doctors proceed concurrently without blocking each other.
+        Doctor doctor = doctorRepository.findByIdForUpdate(request.getDoctorId())
                 .orElseThrow(() -> new ResourceNotFoundException("Specialist Doctor not found with ID: " + request.getDoctorId()));
 
-        String normalizedSlot = request.getTimeSlot().trim();
+        LocalDate today = LocalDate.now(CLINIC_ZONE);
+        if (request.getAppointmentDate().isBefore(today)) {
+            throw new BadRequestException("Appointment date cannot be in the past.");
+        }
+
+        if (!ScheduleSlotParser.isDoctorAvailableOnDay(doctor.getAvailableDays(), request.getAppointmentDate())) {
+            throw new BadRequestException(doctor.getName() + " does not hold OPD on " + request.getAppointmentDate().getDayOfWeek() + ". Available days: " + doctor.getAvailableDays());
+        }
+
+        String normalizedSlot = ScheduleSlotParser.normalizeSlotString(request.getTimeSlot());
+        List<String> validSlots = ScheduleSlotParser.generateSlotsForSchedule(doctor.getAvailableTimeSlots());
+        if (!validSlots.contains(normalizedSlot)) {
+            throw new BadRequestException("Selected time slot (" + request.getTimeSlot() + ") is outside " + doctor.getName() + "'s OPD hours (" + doctor.getAvailableTimeSlots() + ").");
+        }
+
+        LocalTime slotTime = ScheduleSlotParser.parseTimeToken(normalizedSlot);
+        if (request.getAppointmentDate().equals(today) && slotTime != null && !slotTime.isAfter(LocalTime.now(CLINIC_ZONE))) {
+            throw new BadRequestException("Selected time slot (" + normalizedSlot + ") has already passed for today.");
+        }
+
         boolean slotTaken = appointmentRepository.existsByDoctorIdAndAppointmentDateAndTimeSlotAndStatusNot(
                 doctor.getId(), request.getAppointmentDate(), normalizedSlot, "CANCELLED");
         if (slotTaken) {
-            throw new BadRequestException("This time slot (" + normalizedSlot + " on " + request.getAppointmentDate() + ") is already reserved for " + doctor.getName() + ". Please select another slot.");
+            throw new ConflictException("The " + normalizedSlot + " slot on " + request.getAppointmentDate() + " is already booked for " + doctor.getName() + ". Please select another available slot.");
         }
 
         User currentUser = authService.getCurrentAuthenticatedUser();
@@ -62,6 +142,8 @@ public class AppointmentService {
             }
         }
 
+        String activeSlotKey = buildActiveSlotKey(doctor.getId(), request.getAppointmentDate(), normalizedSlot);
+
         Appointment appointment = Appointment.builder()
                 .bookingReference(reference)
                 .doctorId(doctor.getId())
@@ -79,15 +161,20 @@ public class AppointmentService {
                 .patientGender(request.getPatientGender())
                 .appointmentDate(request.getAppointmentDate())
                 .timeSlot(normalizedSlot)
+                .activeSlotKey(activeSlotKey)
                 .symptoms(chiefComplaint != null ? chiefComplaint.trim() : null)
                 .status("CONFIRMED")
                 .consultationFee(doctor.getConsultationFee() != null ? doctor.getConsultationFee() : 500)
                 .build();
 
-        Appointment saved = appointmentRepository.save(appointment);
-        log.info("Clinical appointment booked: ref={}, doctorId={}", reference, doctor.getId());
-
-        return mapToResponse(saved, Map.of(doctor.getId(), doctor));
+        try {
+            Appointment saved = appointmentRepository.saveAndFlush(appointment);
+            log.info("Clinical appointment booked: ref={}, doctorId={}, date={}, slot={}",
+                    reference, doctor.getId(), request.getAppointmentDate(), normalizedSlot);
+            return mapToResponse(saved, Map.of(doctor.getId(), doctor));
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictException("The " + normalizedSlot + " slot on " + request.getAppointmentDate() + " was just booked by another patient. Please pick another time.");
+        }
     }
 
     @Transactional(readOnly = true)
@@ -101,7 +188,6 @@ public class AppointmentService {
         Role role = currentUser.getRole();
 
         if (role == Role.ROLE_PATIENT) {
-            // Patients can strictly access only their own appointments
             results = appointmentRepository.findAllByPatientEmailIgnoreCaseOrderByAppointmentDateDesc(currentUser.getEmail());
         } else if (role == Role.ROLE_DOCTOR) {
             if (currentUser.getDoctorId() != null) {
@@ -121,7 +207,6 @@ public class AppointmentService {
                 results = Collections.emptyList();
             }
         } else {
-            // ROLE_ADMIN or ROLE_TRIAGE_NURSE
             if (doctorId != null) {
                 results = appointmentRepository.findAllByDoctorIdOrderByAppointmentDateDesc(doctorId);
             } else if (hospital != null && !hospital.isBlank()) {
@@ -175,8 +260,16 @@ public class AppointmentService {
             }
         }
 
-        apt.setStatus(status.toUpperCase().trim());
-        Appointment saved = appointmentRepository.save(apt);
+        String normalizedStatus = status.toUpperCase().trim();
+        apt.setStatus(normalizedStatus);
+        if ("CANCELLED".equals(normalizedStatus)) {
+            apt.setActiveSlotKey(null);
+        } else if (apt.getActiveSlotKey() == null) {
+            apt.setActiveSlotKey(buildActiveSlotKey(apt.getDoctorId(), apt.getAppointmentDate(),
+                    ScheduleSlotParser.normalizeSlotString(apt.getTimeSlot())));
+        }
+
+        Appointment saved = appointmentRepository.saveAndFlush(apt);
         return mapAllToResponse(List.of(saved)).get(0);
     }
 
@@ -211,8 +304,13 @@ public class AppointmentService {
         }
 
         apt.setStatus("CANCELLED");
-        Appointment saved = appointmentRepository.save(apt);
+        apt.setActiveSlotKey(null);
+        Appointment saved = appointmentRepository.saveAndFlush(apt);
         return mapAllToResponse(List.of(saved)).get(0);
+    }
+
+    public static String buildActiveSlotKey(Long doctorId, LocalDate date, String normalizedSlot) {
+        return doctorId + "|" + date + "|" + normalizedSlot;
     }
 
     private String generateBookingReference() {
@@ -224,7 +322,6 @@ public class AppointmentService {
             return Collections.emptyList();
         }
 
-        // Batch-load any missing doctor metadata in a single query to avoid N+1 lookups
         Set<Long> missingDoctorIds = appointments.stream()
                 .filter(a -> (a.getDoctorQualifications() == null || a.getDoctorDesignation() == null) && a.getDoctorId() != null)
                 .map(Appointment::getDoctorId)

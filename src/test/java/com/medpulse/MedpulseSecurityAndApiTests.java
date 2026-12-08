@@ -117,7 +117,8 @@ class MedpulseSecurityAndApiTests {
 
     @Test
     void bookingPreventsDuplicateSlotAndEnforcesPatientOwnership() throws Exception {
-        String futureDate = LocalDate.now().plusDays(5).toString();
+        LocalDate nextMonday = LocalDate.now().with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY));
+        String futureDate = nextMonday.toString();
         String bookingPayload = objectMapper.writeValueAsString(java.util.Map.of(
                 "doctorId", 1,
                 "patientName", "Rameshwar Sharma",
@@ -139,11 +140,11 @@ class MedpulseSecurityAndApiTests {
         long aptId = created.get("id").asLong();
         String bookingRef = created.get("bookingReference").asText();
 
-        // Duplicate slot reservation must be rejected
+        // Duplicate slot reservation must return HTTP 409 Conflict
         mockMvc.perform(post("/api/appointments")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(bookingPayload))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isConflict());
 
         // Booking reference lookup works
         mockMvc.perform(get("/api/appointments/ref/" + bookingRef))

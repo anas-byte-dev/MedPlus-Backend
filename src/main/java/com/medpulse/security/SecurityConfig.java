@@ -87,6 +87,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/departments", "/api/departments/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/doctors", "/api/doctors/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/appointments").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/appointments/availability").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/appointments/ref/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/agent/config").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/agent/chat").permitAll()

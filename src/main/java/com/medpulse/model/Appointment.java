@@ -69,6 +69,10 @@ public class Appointment {
     @Column(nullable = false)
     private String timeSlot; // e.g. "10:30 AM"
 
+    // Non-null only for active (non-cancelled) bookings; unique constraint guarantees atomic slot exclusivity
+    @Column(name = "active_slot_key", unique = true, length = 120)
+    private String activeSlotKey;
+
     @Column(length = 2000)
     private String symptoms;
 
