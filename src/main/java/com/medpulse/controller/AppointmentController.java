@@ -1,6 +1,7 @@
 package com.medpulse.controller;
 
 import com.medpulse.dto.AppointmentDtos.AppointmentResponse;
+import com.medpulse.dto.AppointmentDtos.AvailabilityResponse;
 import com.medpulse.dto.AppointmentDtos.BookAppointmentRequest;
 import com.medpulse.dto.AppointmentDtos.UpdateStatusRequest;
 import com.medpulse.service.AppointmentService;
@@ -8,23 +9,37 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
 @RequestMapping("/api/appointments")
 @RequiredArgsConstructor
-@Tag(name = "Appointments", description = "Clinical consultations and patient appointment booking")
+@Tag(name = "Appointments", description = "Clinical consultations, live availability, and appointment booking")
 public class AppointmentController {
 
     private final AppointmentService appointmentService;
 
+    @GetMapping("/availability")
+    @Operation(summary = "Get real-time OPD slot availability for a doctor on a given date")
+    public ResponseEntity<AvailabilityResponse> getAvailability(
+            @RequestParam Long doctorId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(appointmentService.getDoctorAvailability(doctorId, date));
+    }
+
     @PostMapping
-    @Operation(summary = "Book a consultation appointment with a specialist doctor")
+    @Operation(summary = "Atomically book a consultation appointment slot with a specialist doctor")
     public ResponseEntity<AppointmentResponse> bookAppointment(@Valid @RequestBody BookAppointmentRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(appointmentService.bookAppointment(request));
     }
@@ -59,7 +74,7 @@ public class AppointmentController {
 
     @PatchMapping("/{id}/cancel")
     @PreAuthorize("isAuthenticated()")
-    @Operation(summary = "Cancel a consultation appointment (Owner patient or clinical staff)")
+    @Operation(summary = "Cancel a consultation appointment and release the slot")
     public ResponseEntity<AppointmentResponse> cancelAppointment(@PathVariable Long id) {
         return ResponseEntity.ok(appointmentService.cancelAppointment(id));
     }

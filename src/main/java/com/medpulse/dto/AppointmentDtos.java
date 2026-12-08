@@ -1,6 +1,5 @@
 package com.medpulse.dto;
 
-import jakarta.validation.constraints.FutureOrPresent;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -10,6 +9,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDate;
+import java.util.List;
 
 public class AppointmentDtos {
 
@@ -32,7 +32,6 @@ public class AppointmentDtos {
         private String patientGender;
 
         @NotNull(message = "Appointment date is required")
-        @FutureOrPresent(message = "Appointment date cannot be in the past")
         private LocalDate appointmentDate;
 
         @NotBlank(message = "Time slot is required")
@@ -53,8 +52,8 @@ public class AppointmentDtos {
         private Long doctorId;
         private String doctorName;
         private String doctorSpecialty;
-        private String doctorQualifications;  // e.g. "MBBS, MD (Gold Medalist)"
-        private String doctorDesignation;      // e.g. "Senior Consultant Neurologist"
+        private String doctorQualifications;
+        private String doctorDesignation;
         private String hospital;
         private String city;
         private String address;
@@ -81,5 +80,31 @@ public class AppointmentDtos {
         @NotBlank(message = "Status is required")
         @Pattern(regexp = "^(?i)(CONFIRMED|CANCELLED|COMPLETED|PENDING)$", message = "Status must be CONFIRMED, CANCELLED, COMPLETED, or PENDING")
         private String status;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class SlotStatusDto {
+        private String time;
+        private boolean available;
+        private String reason; // AVAILABLE, BOOKED, PAST_TIME, DOCTOR_OFF_DAY
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class AvailabilityResponse {
+        private Long doctorId;
+        private String doctorName;
+        private LocalDate date;
+        private String timezone;
+        private String availableDays;
+        private String availableTimeSlots;
+        private int slotDurationMinutes;
+        private boolean doctorAvailableOnDate;
+        private List<SlotStatusDto> slots;
     }
 }
