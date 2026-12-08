@@ -2,17 +2,23 @@ package com.medpulse.service;
 
 import com.medpulse.dto.AuthDtos;
 import com.medpulse.exception.BadRequestException;
+import com.medpulse.model.Doctor;
 import com.medpulse.model.Role;
 import com.medpulse.model.User;
 import com.medpulse.repository.UserRepository;
 import com.medpulse.security.JwtUtils;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -22,6 +28,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final JwtUtils jwtUtils;
+    private final DoctorService doctorService;
 
     public AuthDtos.JwtResponse login(AuthDtos.LoginRequest request) {
         String cleanEmail = request.getEmail().trim().toLowerCase();
@@ -50,52 +57,175 @@ public class AuthService {
                 .build();
     }
 
+    @Transactional
     public AuthDtos.UserDto register(AuthDtos.RegisterRequest request) {
+        // Public self-registration allows PATIENT, DOCTOR, and HOSPITAL.
+        // Privilege roles (ADMIN, TRIAGE_NURSE) are downgraded to PATIENT on the public route.
+        Role requested = request.getRole();
+        Role assignedRole = (requested == Role.ROLE_DOCTOR || requested == Role.ROLE_HOSPITAL)
+                ? requested
+                : Role.ROLE_PATIENT;
+
+        return createUserWithOptionalDoctorProfile(request, assignedRole);
+    }
+
+    @Transactional
+    public AuthDtos.UserDto adminCreateUser(AuthDtos.RegisterRequest request) {
+        Role assignedRole = request.getRole() != null ? request.getRole() : Role.ROLE_PATIENT;
+        return createUserWithOptionalDoctorProfile(request, assignedRole);
+    }
+
+    @Transactional
+    public AuthDtos.ProfileResponse hospitalCreateDoctorAccount(AuthDtos.RegisterRequest request) {
+        User actor = getCurrentAuthenticatedUser();
+        if (actor == null) {
+            throw new AccessDeniedException("Authentication required.");
+        }
+        if (actor.getRole() == Role.ROLE_HOSPITAL && actor.getHospital() != null && !actor.getHospital().isBlank()) {
+            request.setHospital(actor.getHospital().trim());
+        }
+        AuthDtos.UserDto created = createUserWithOptionalDoctorProfile(request, Role.ROLE_DOCTOR);
+        Doctor doc = doctorService.findByIdOptional(created.getDoctorId()).orElse(null);
+        return AuthDtos.ProfileResponse.builder().user(created).doctor(doc).build();
+    }
+
+    private AuthDtos.UserDto createUserWithOptionalDoctorProfile(AuthDtos.RegisterRequest request, Role assignedRole) {
         String cleanEmail = request.getEmail().trim().toLowerCase();
         if (userRepository.existsByEmail(cleanEmail)) {
             throw new BadRequestException("Email is already registered: " + cleanEmail);
         }
 
-        // Public self-registration is strictly restricted to ROLE_PATIENT to prevent privilege escalation.
-        Role assignedRole = Role.ROLE_PATIENT;
+        String hospitalName = nonBlankOrNull(request.getHospital());
+        String city = nonBlankOrNull(request.getCity()) != null ? request.getCity().trim() : "Muzaffarpur";
+        String departmentName = nonBlankOrNull(request.getDepartmentName());
+        Long linkedDoctorId = request.getDoctorId();
+
+        if (assignedRole == Role.ROLE_HOSPITAL) {
+            if (hospitalName == null) {
+                throw new BadRequestException("Hospital / facility name is required for hospital registration.");
+            }
+            if (departmentName == null) {
+                departmentName = "Hospital Operations";
+            }
+        } else if (assignedRole == Role.ROLE_DOCTOR) {
+            String specialty = nonBlankOrNull(request.getSpecialty()) != null
+                    ? request.getSpecialty().trim()
+                    : (departmentName != null ? departmentName : "General Medicine");
+            String effectiveHospital = hospitalName != null ? hospitalName : ("Independent Clinic (" + city + ")");
+            String docName = request.getFullName().trim();
+            if (!docName.toLowerCase().startsWith("dr.")) {
+                docName = "Dr. " + docName;
+            }
+
+            if (linkedDoctorId == null) {
+                Doctor newDoctor = Doctor.builder()
+                        .name(docName)
+                        .specialty(specialty)
+                        .city(city)
+                        .hospital(effectiveHospital)
+                        .address(nonBlankOrNull(request.getAddress()) != null ? request.getAddress().trim() : city)
+                        .designation(nonBlankOrNull(request.getDesignation()) != null ? request.getDesignation().trim() : "Consultant Specialist")
+                        .qualifications(nonBlankOrNull(request.getQualifications()) != null ? request.getQualifications().trim() : "MBBS, MD")
+                        .experienceYears(request.getExperienceYears() != null ? request.getExperienceYears() : 5)
+                        .consultationFee(request.getConsultationFee() != null ? request.getConsultationFee() : 600)
+                        .availableDays(nonBlankOrNull(request.getAvailableDays()) != null ? request.getAvailableDays().trim() : "Mon - Sat")
+                        .availableTimeSlots(nonBlankOrNull(request.getAvailableTimeSlots()) != null ? request.getAvailableTimeSlots().trim() : "10:00 AM - 02:00 PM")
+                        .verified(true)
+                        .verificationNote(hospitalName != null
+                                ? "Hospital-connected specialist (" + effectiveHospital + ")"
+                                : "Registered independent clinical specialist")
+                        .build();
+                Doctor savedDoctor = doctorService.createDoctor(newDoctor);
+                linkedDoctorId = savedDoctor.getId();
+            }
+            hospitalName = effectiveHospital;
+            departmentName = specialty;
+        }
 
         User user = User.builder()
                 .fullName(request.getFullName().trim())
                 .email(cleanEmail)
                 .password(passwordEncoder.encode(request.getPassword()))
                 .role(assignedRole)
-                .phone(request.getPhone() != null ? request.getPhone().trim() : null)
+                .phone(nonBlankOrNull(request.getPhone()))
+                .medicalLicense(nonBlankOrNull(request.getMedicalLicense()))
+                .departmentName(departmentName)
+                .hospital(hospitalName)
+                .doctorId(linkedDoctorId)
                 .build();
 
         User saved = userRepository.save(user);
+        return toUserDto(saved);
+    }
 
-        return AuthDtos.UserDto.builder()
-                .id(saved.getId())
-                .email(saved.getEmail())
-                .fullName(saved.getFullName())
-                .role(saved.getRole().name())
-                .phone(saved.getPhone())
-                .medicalLicense(saved.getMedicalLicense())
-                .departmentName(saved.getDepartmentName())
-                .hospital(saved.getHospital())
-                .doctorId(saved.getDoctorId())
+    @Transactional(readOnly = true)
+    public AuthDtos.ProfileResponse getMyProfile() {
+        User currentUser = getCurrentAuthenticatedUser();
+        if (currentUser == null) {
+            throw new AccessDeniedException("Authentication required.");
+        }
+        Doctor doctor = doctorService.findByIdOptional(currentUser.getDoctorId()).orElse(null);
+        return AuthDtos.ProfileResponse.builder()
+                .user(toUserDto(currentUser))
+                .doctor(doctor)
                 .build();
     }
 
-    public java.util.List<AuthDtos.UserDto> getAllUsers() {
+    @Transactional
+    public AuthDtos.ProfileResponse updateMyProfile(AuthDtos.UpdateProfileRequest request) {
+        User currentUser = getCurrentAuthenticatedUser();
+        if (currentUser == null) {
+            throw new AccessDeniedException("Authentication required.");
+        }
+
+        if (nonBlankOrNull(request.getFullName()) != null) {
+            currentUser.setFullName(request.getFullName().trim());
+        }
+        if (request.getPhone() != null) {
+            currentUser.setPhone(nonBlankOrNull(request.getPhone()));
+        }
+        if (request.getMedicalLicense() != null) {
+            currentUser.setMedicalLicense(nonBlankOrNull(request.getMedicalLicense()));
+        }
+        if (nonBlankOrNull(request.getHospital()) != null) {
+            currentUser.setHospital(request.getHospital().trim());
+        }
+        if (nonBlankOrNull(request.getDepartmentName()) != null) {
+            currentUser.setDepartmentName(request.getDepartmentName().trim());
+        } else if (nonBlankOrNull(request.getSpecialty()) != null && currentUser.getRole() == Role.ROLE_DOCTOR) {
+            currentUser.setDepartmentName(request.getSpecialty().trim());
+        }
+
+        User savedUser = userRepository.save(currentUser);
+        Doctor updatedDoctor = null;
+
+        if (savedUser.getRole() == Role.ROLE_DOCTOR && savedUser.getDoctorId() != null) {
+            Doctor patch = Doctor.builder()
+                    .name(savedUser.getFullName())
+                    .specialty(nonBlankOrNull(request.getSpecialty()))
+                    .city(nonBlankOrNull(request.getCity()))
+                    .hospital(nonBlankOrNull(request.getHospital()))
+                    .address(request.getAddress())
+                    .designation(request.getDesignation())
+                    .qualifications(request.getQualifications())
+                    .experienceYears(request.getExperienceYears())
+                    .consultationFee(request.getConsultationFee())
+                    .availableDays(nonBlankOrNull(request.getAvailableDays()))
+                    .availableTimeSlots(nonBlankOrNull(request.getAvailableTimeSlots()))
+                    .build();
+            updatedDoctor = doctorService.updateDoctor(savedUser.getDoctorId(), patch);
+        }
+
+        return AuthDtos.ProfileResponse.builder()
+                .user(toUserDto(savedUser))
+                .doctor(updatedDoctor)
+                .build();
+    }
+
+    public List<AuthDtos.UserDto> getAllUsers() {
         return userRepository.findAll().stream()
-                .map(u -> AuthDtos.UserDto.builder()
-                        .id(u.getId())
-                        .email(u.getEmail())
-                        .fullName(u.getFullName())
-                        .role(u.getRole().name())
-                        .phone(u.getPhone())
-                        .medicalLicense(u.getMedicalLicense())
-                        .departmentName(u.getDepartmentName())
-                        .hospital(u.getHospital())
-                        .doctorId(u.getDoctorId())
-                        .build())
-                .collect(java.util.stream.Collectors.toList());
+                .map(this::toUserDto)
+                .collect(Collectors.toList());
     }
 
     public User getCurrentAuthenticatedUser() {
@@ -105,5 +235,23 @@ public class AuthService {
         }
         String email = authentication.getName();
         return userRepository.findByEmail(email).orElse(null);
+    }
+
+    private AuthDtos.UserDto toUserDto(User u) {
+        return AuthDtos.UserDto.builder()
+                .id(u.getId())
+                .email(u.getEmail())
+                .fullName(u.getFullName())
+                .role(u.getRole().name())
+                .phone(u.getPhone())
+                .medicalLicense(u.getMedicalLicense())
+                .departmentName(u.getDepartmentName())
+                .hospital(u.getHospital())
+                .doctorId(u.getDoctorId())
+                .build();
+    }
+
+    private String nonBlankOrNull(String value) {
+        return (value != null && !value.isBlank()) ? value.trim() : null;
     }
 }

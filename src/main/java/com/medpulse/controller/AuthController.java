@@ -16,21 +16,49 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/auth")
 @RequiredArgsConstructor
-@Tag(name = "Authentication", description = "Clinical Portal Authentication & Staff Registration")
+@Tag(name = "Authentication", description = "Clinical Portal Authentication, Registration & Profiles")
 public class AuthController {
 
     private final AuthService authService;
 
     @PostMapping("/login")
-    @Operation(summary = "Login to MedPulse Clinical Portal")
+    @Operation(summary = "Login to MedPlus Clinical Portal")
     public ResponseEntity<AuthDtos.JwtResponse> login(@Valid @RequestBody AuthDtos.LoginRequest request) {
         return ResponseEntity.ok(authService.login(request));
     }
 
     @PostMapping("/register")
-    @Operation(summary = "Register a new patient account")
+    @Operation(summary = "Register a Patient, Doctor (individual or hospital-linked), or Hospital account")
     public ResponseEntity<AuthDtos.UserDto> register(@Valid @RequestBody AuthDtos.RegisterRequest request) {
         return ResponseEntity.ok(authService.register(request));
+    }
+
+    @PostMapping("/admin/users")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Admin creates any role account (Admin, Hospital, Doctor, Patient, Nurse)")
+    public ResponseEntity<AuthDtos.UserDto> adminCreateUser(@Valid @RequestBody AuthDtos.RegisterRequest request) {
+        return ResponseEntity.ok(authService.adminCreateUser(request));
+    }
+
+    @PostMapping("/hospital/doctors")
+    @PreAuthorize("hasAnyRole('HOSPITAL', 'ADMIN')")
+    @Operation(summary = "Hospital or Admin onboards a specialist doctor with an active login account")
+    public ResponseEntity<AuthDtos.ProfileResponse> hospitalCreateDoctor(@Valid @RequestBody AuthDtos.RegisterRequest request) {
+        return ResponseEntity.ok(authService.hospitalCreateDoctorAccount(request));
+    }
+
+    @GetMapping("/profile")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Get current authenticated user and linked doctor profile")
+    public ResponseEntity<AuthDtos.ProfileResponse> getMyProfile() {
+        return ResponseEntity.ok(authService.getMyProfile());
+    }
+
+    @PatchMapping("/profile")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Update current user contact details and linked doctor schedule/fee")
+    public ResponseEntity<AuthDtos.ProfileResponse> updateMyProfile(@RequestBody AuthDtos.UpdateProfileRequest request) {
+        return ResponseEntity.ok(authService.updateMyProfile(request));
     }
 
     @GetMapping("/me")

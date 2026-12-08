@@ -1,5 +1,6 @@
 package com.medpulse.dto;
 
+import com.medpulse.model.Doctor;
 import com.medpulse.model.Role;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -48,6 +49,48 @@ public class AuthDtos {
         private String hospital;
 
         private Long doctorId;
+
+        // Optional onboarding metadata for ROLE_DOCTOR & ROLE_HOSPITAL
+        private String city;
+        private String address;
+        private String specialty;
+        private String qualifications;
+        private String designation;
+        private Integer experienceYears;
+        private Integer consultationFee;
+        private String availableDays;
+        private String availableTimeSlots;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class UpdateProfileRequest {
+        private String fullName;
+        private String phone;
+        private String hospital;
+        private String departmentName;
+        private String medicalLicense;
+        private String city;
+        private String address;
+        private String specialty;
+        private String qualifications;
+        private String designation;
+        private Integer experienceYears;
+        private Integer consultationFee;
+        private String availableDays;
+        private String availableTimeSlots;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class ProfileResponse {
+        private UserDto user;
+        private Doctor doctor;
     }
 
     @Getter

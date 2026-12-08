@@ -102,6 +102,95 @@ class MedpulseSecurityAndApiTests {
     }
 
     @Test
+    void invalidLoginReturns401Unauthorized() throws Exception {
+        String badCreds = objectMapper.writeValueAsString(java.util.Map.of(
+                "email", "admin@medplus.com",
+                "password", "wrong-password"
+        ));
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(badCreds))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+    }
+
+    @Test
+    void doctorAndHospitalCanRegisterLoginAndUpdateProfileDetails() throws Exception {
+        // 1. Individual Doctor registration -> auto-creates Doctor directory profile + login
+        String docPayload = objectMapper.writeValueAsString(java.util.Map.ofEntries(
+                java.util.Map.entry("fullName", "Dr. Kavita Singh"),
+                java.util.Map.entry("email", "kavita.doctor@medplus.com"),
+                java.util.Map.entry("password", "password123"),
+                java.util.Map.entry("role", "ROLE_DOCTOR"),
+                java.util.Map.entry("phone", "+91 72569 96846"),
+                java.util.Map.entry("specialty", "Dermatology"),
+                java.util.Map.entry("city", "Patna"),
+                java.util.Map.entry("qualifications", "MBBS, MD Dermatology"),
+                java.util.Map.entry("consultationFee", 750),
+                java.util.Map.entry("availableDays", "Mon - Fri"),
+                java.util.Map.entry("availableTimeSlots", "10:00 AM - 01:00 PM")
+        ));
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(docPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("ROLE_DOCTOR"))
+                .andExpect(jsonPath("$.doctorId").isNumber());
+
+        String docToken = loginAndGetToken("kavita.doctor@medplus.com", "password123");
+
+        // Doctor can update fee & OPD schedule via /api/auth/profile
+        String patchBody = objectMapper.writeValueAsString(java.util.Map.of(
+                "consultationFee", 850,
+                "availableTimeSlots", "11:00 AM - 02:00 PM"
+        ));
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/auth/profile")
+                        .header("Authorization", "Bearer " + docToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(patchBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.doctor.consultationFee").value(850));
+
+        // 2. Hospital registration -> login -> connect a new doctor with login credentials
+        String hospPayload = objectMapper.writeValueAsString(java.util.Map.of(
+                "fullName", "City Care Admin",
+                "email", "citycare.hosp@medplus.com",
+                "password", "password123",
+                "role", "ROLE_HOSPITAL",
+                "hospital", "City Care Hospital",
+                "city", "Patna",
+                "medicalLicense", "HOSP-PAT-992"
+        ));
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(hospPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("ROLE_HOSPITAL"))
+                .andExpect(jsonPath("$.hospital").value("City Care Hospital"));
+
+        String hospToken = loginAndGetToken("citycare.hosp@medplus.com", "password123");
+
+        String connectedDoctorPayload = objectMapper.writeValueAsString(java.util.Map.of(
+                "fullName", "Dr. Rajesh Verma",
+                "email", "rajesh.citycare@medplus.com",
+                "password", "password123",
+                "specialty", "Cardiology",
+                "city", "Patna",
+                "consultationFee", 900
+        ));
+        mockMvc.perform(post("/api/auth/hospital/doctors")
+                        .header("Authorization", "Bearer " + hospToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(connectedDoctorPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.role").value("ROLE_DOCTOR"))
+                .andExpect(jsonPath("$.doctor.hospital").value("City Care Hospital"));
+
+        loginAndGetToken("rajesh.citycare@medplus.com", "password123");
+    }
+
+    @Test
     void doctorsBootstrapAndKeywordSearchWithQParamWork() throws Exception {
         mockMvc.perform(get("/api/doctors/bootstrap"))
                 .andExpect(status().isOk())

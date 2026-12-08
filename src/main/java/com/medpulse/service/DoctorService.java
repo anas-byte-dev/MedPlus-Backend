@@ -129,4 +129,27 @@ public class DoctorService {
         if (doctor.getVerified() == null) doctor.setVerified(true);
         return doctorRepository.save(doctor);
     }
+
+    @CacheEvict(value = {"doctorsAll", "doctorCities", "doctorHospitals", "doctorSpecialties", "doctorBootstrap"}, allEntries = true)
+    @Transactional
+    public Doctor updateDoctor(Long id, Doctor updates) {
+        Doctor existing = getDoctorById(id);
+        if (updates.getName() != null && !updates.getName().isBlank()) existing.setName(updates.getName().trim());
+        if (updates.getSpecialty() != null && !updates.getSpecialty().isBlank()) existing.setSpecialty(updates.getSpecialty().trim());
+        if (updates.getCity() != null && !updates.getCity().isBlank()) existing.setCity(updates.getCity().trim());
+        if (updates.getHospital() != null && !updates.getHospital().isBlank()) existing.setHospital(updates.getHospital().trim());
+        if (updates.getAddress() != null) existing.setAddress(updates.getAddress().trim());
+        if (updates.getDesignation() != null) existing.setDesignation(updates.getDesignation().trim());
+        if (updates.getQualifications() != null) existing.setQualifications(updates.getQualifications().trim());
+        if (updates.getExperienceYears() != null) existing.setExperienceYears(updates.getExperienceYears());
+        if (updates.getConsultationFee() != null) existing.setConsultationFee(updates.getConsultationFee());
+        if (updates.getAvailableDays() != null && !updates.getAvailableDays().isBlank()) existing.setAvailableDays(updates.getAvailableDays().trim());
+        if (updates.getAvailableTimeSlots() != null && !updates.getAvailableTimeSlots().isBlank()) existing.setAvailableTimeSlots(updates.getAvailableTimeSlots().trim());
+        return doctorRepository.save(existing);
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Optional<Doctor> findByIdOptional(Long id) {
+        return id == null ? java.util.Optional.empty() : doctorRepository.findById(id);
+    }
 }
