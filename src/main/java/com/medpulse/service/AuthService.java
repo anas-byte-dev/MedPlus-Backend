@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
@@ -226,6 +227,29 @@ public class AuthService {
         return userRepository.findAll().stream()
                 .map(this::toUserDto)
                 .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public void adminDeleteUser(UUID id) {
+        User current = getCurrentAuthenticatedUser();
+        if (current != null && current.getId().equals(id)) {
+            throw new BadRequestException("You cannot remove your own currently active administrator account.");
+        }
+        User target = userRepository.findById(id)
+                .orElseThrow(() -> new com.medpulse.exception.ResourceNotFoundException("User not found with ID: " + id));
+        userRepository.delete(target);
+    }
+
+    @Transactional
+    public AuthDtos.UserDto adminUpdateUserRole(UUID id, Role newRole) {
+        User current = getCurrentAuthenticatedUser();
+        if (current != null && current.getId().equals(id) && newRole != Role.ROLE_ADMIN) {
+            throw new BadRequestException("You cannot demote your own active administrator account.");
+        }
+        User target = userRepository.findById(id)
+                .orElseThrow(() -> new com.medpulse.exception.ResourceNotFoundException("User not found with ID: " + id));
+        target.setRole(newRole);
+        return toUserDto(userRepository.save(target));
     }
 
     public User getCurrentAuthenticatedUser() {

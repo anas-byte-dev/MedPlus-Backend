@@ -2,7 +2,9 @@ package com.medpulse.service;
 
 import com.medpulse.exception.ResourceNotFoundException;
 import com.medpulse.model.Doctor;
+import com.medpulse.model.User;
 import com.medpulse.repository.DoctorRepository;
+import com.medpulse.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
@@ -21,6 +23,7 @@ import java.util.stream.Collectors;
 public class DoctorService {
 
     private final DoctorRepository doctorRepository;
+    private final UserRepository userRepository;
 
     @Cacheable("doctorsAll")
     @Transactional(readOnly = true)
@@ -151,5 +154,25 @@ public class DoctorService {
     @Transactional(readOnly = true)
     public java.util.Optional<Doctor> findByIdOptional(Long id) {
         return id == null ? java.util.Optional.empty() : doctorRepository.findById(id);
+    }
+
+    @CacheEvict(value = {"doctorsAll", "doctorCities", "doctorHospitals", "doctorSpecialties", "doctorBootstrap"}, allEntries = true)
+    @Transactional
+    public Doctor setDoctorVerified(Long id, boolean verified) {
+        Doctor doc = getDoctorById(id);
+        doc.setVerified(verified);
+        return doctorRepository.save(doc);
+    }
+
+    @CacheEvict(value = {"doctorsAll", "doctorCities", "doctorHospitals", "doctorSpecialties", "doctorBootstrap"}, allEntries = true)
+    @Transactional
+    public void deleteDoctor(Long id) {
+        Doctor doc = getDoctorById(id);
+        List<User> linkedUsers = userRepository.findByDoctorId(id);
+        for (User u : linkedUsers) {
+            u.setDoctorId(null);
+            userRepository.save(u);
+        }
+        doctorRepository.delete(doc);
     }
 }

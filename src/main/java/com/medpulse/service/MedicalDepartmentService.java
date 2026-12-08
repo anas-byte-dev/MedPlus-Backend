@@ -62,6 +62,13 @@ public class MedicalDepartmentService {
         return mapToResponse(departmentRepository.save(dept));
     }
 
+    @Transactional
+    public void deleteDepartment(Long id) {
+        MedicalDepartment dept = departmentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Department not found with id: " + id));
+        departmentRepository.delete(dept);
+    }
+
     public DepartmentDtos.DepartmentResponse mapToResponse(MedicalDepartment dept) {
         double rate = 0.0;
         if (dept.getBedCapacity() != null && dept.getBedCapacity() > 0) {

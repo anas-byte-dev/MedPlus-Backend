@@ -39,4 +39,12 @@ public class MedicalDepartmentController {
     public ResponseEntity<DepartmentDtos.DepartmentResponse> createDepartment(@Valid @RequestBody DepartmentDtos.CreateDepartmentRequest request) {
         return new ResponseEntity<>(departmentService.createDepartment(request), HttpStatus.CREATED);
     }
+
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Delete a medical department (Admin only)")
+    public ResponseEntity<Void> deleteDepartment(@PathVariable Long id) {
+        departmentService.deleteDepartment(id);
+        return ResponseEntity.noContent().build();
+    }
 }

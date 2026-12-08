@@ -335,6 +335,14 @@ public class AppointmentService {
         return mapAllToResponse(List.of(saved)).get(0);
     }
 
+    @Transactional
+    public void deleteAppointmentByAdmin(Long id) {
+        Appointment apt = appointmentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Appointment not found with ID: " + id));
+        appointmentRepository.delete(apt);
+        log.info("Admin deleted appointment id={} ref={}", apt.getId(), apt.getBookingReference());
+    }
+
     private String normalizeLast10Digits(String phone) {
         if (phone == null) return "";
         String digits = phone.replaceAll("\\D", "");

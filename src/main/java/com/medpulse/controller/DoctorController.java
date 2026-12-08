@@ -82,4 +82,23 @@ public class DoctorController {
     public ResponseEntity<Doctor> createDoctor(@Valid @RequestBody Doctor doctor) {
         return ResponseEntity.ok(doctorService.createDoctor(doctor));
     }
+
+    @PatchMapping("/{id}/verify")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Verify or unverify a specialist doctor (Admin only)")
+    public ResponseEntity<Doctor> setDoctorVerified(
+            @PathVariable Long id,
+            @RequestBody Map<String, Boolean> body
+    ) {
+        boolean verified = Boolean.TRUE.equals(body.get("verified"));
+        return ResponseEntity.ok(doctorService.setDoctorVerified(id, verified));
+    }
+
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Remove a specialist doctor from directory (Admin only)")
+    public ResponseEntity<Void> deleteDoctor(@PathVariable Long id) {
+        doctorService.deleteDoctor(id);
+        return ResponseEntity.noContent().build();
+    }
 }

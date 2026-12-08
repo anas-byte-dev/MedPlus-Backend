@@ -1,6 +1,7 @@
 package com.medpulse.controller;
 
 import com.medpulse.dto.AuthDtos;
+import com.medpulse.model.Role;
 import com.medpulse.model.User;
 import com.medpulse.service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -86,5 +87,24 @@ public class AuthController {
     @Operation(summary = "List all registered accounts in DBMS (Admin only)")
     public ResponseEntity<List<AuthDtos.UserDto>> getAllUsers() {
         return ResponseEntity.ok(authService.getAllUsers());
+    }
+
+    @DeleteMapping("/users/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Remove a user account (Admin only)")
+    public ResponseEntity<Void> adminDeleteUser(@PathVariable java.util.UUID id) {
+        authService.adminDeleteUser(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PatchMapping("/admin/users/{id}/role")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Update a user's role (Admin only)")
+    public ResponseEntity<AuthDtos.UserDto> adminUpdateRole(
+            @PathVariable java.util.UUID id,
+            @RequestBody java.util.Map<String, String> body
+    ) {
+        Role newRole = Role.valueOf(body.get("role").trim().toUpperCase());
+        return ResponseEntity.ok(authService.adminUpdateUserRole(id, newRole));
     }
 }

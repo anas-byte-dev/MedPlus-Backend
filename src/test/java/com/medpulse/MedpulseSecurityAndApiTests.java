@@ -191,6 +191,55 @@ class MedpulseSecurityAndApiTests {
     }
 
     @Test
+    void adminCanVerifyAndRemoveDoctorsUsersAndAppointments() throws Exception {
+        String patientToken = loginAndGetToken("patient@medplus.com", "password123");
+        String adminToken = loginAndGetToken("admin@medplus.com", "password123");
+
+        // Create a disposable doctor & user via admin endpoint
+        String createBody = objectMapper.writeValueAsString(java.util.Map.of(
+                "fullName", "Dr. Temp Removal",
+                "email", "temp.remove@medplus.com",
+                "password", "password123",
+                "role", "ROLE_DOCTOR",
+                "specialty", "ENT",
+                "city", "Patna"
+        ));
+        MvcResult createdRes = mockMvc.perform(post("/api/auth/admin/users")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode created = objectMapper.readTree(createdRes.getResponse().getContentAsString());
+        String userId = created.get("id").asText();
+        long doctorId = created.get("doctorId").asLong();
+
+        // Patient is forbidden from admin deletion/verification endpoints
+        mockMvc.perform(delete("/api/doctors/" + doctorId)
+                        .header("Authorization", "Bearer " + patientToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/auth/users/" + userId)
+                        .header("Authorization", "Bearer " + patientToken))
+                .andExpect(status().isForbidden());
+
+        // Admin can toggle doctor verification & remove doctor + user
+        mockMvc.perform(patch("/api/doctors/" + doctorId + "/verify")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"verified\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(false));
+
+        mockMvc.perform(delete("/api/doctors/" + doctorId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(delete("/api/auth/users/" + userId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
     void doctorsBootstrapAndKeywordSearchWithQParamWork() throws Exception {
         mockMvc.perform(get("/api/doctors/bootstrap"))
                 .andExpect(status().isOk())

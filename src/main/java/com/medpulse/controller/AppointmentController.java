@@ -88,4 +88,12 @@ public class AppointmentController {
     ) {
         return ResponseEntity.ok(appointmentService.cancelAppointmentByReference(bookingRef, request.getPatientPhone()));
     }
+
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Permanently remove an appointment record (Admin only)")
+    public ResponseEntity<Void> deleteAppointment(@PathVariable Long id) {
+        appointmentService.deleteAppointmentByAdmin(id);
+        return ResponseEntity.noContent().build();
+    }
 }
