@@ -20,7 +20,7 @@ public class OpenApiConfig {
                         .title("MedPlus Healthcare API — Doctor Scheduling & Clinical Care Engine")
                         .description("REST API for doctor appointment scheduling, multi-role hospital access, and clinical triage evaluation built with Spring Boot 3 and Java.")
                         .version("1.0.0")
-                        .contact(new Contact().name("Anas Siddiqui").email("anassidd7256@gmail.com"))
+                        .contact(new Contact().name("Anas Siddiqui").email("support@medplus.in"))
                         .license(new License().name("MIT").url("https://opensource.org/licenses/MIT")))
                 .addSecurityItem(new SecurityRequirement().addList("Bearer Authentication"))
                 .components(new Components().addSecuritySchemes("Bearer Authentication", createSecurityScheme()));
