@@ -147,10 +147,12 @@ public class DoctorService {
     @CacheEvict(value = {"doctorsAll", "doctorCities", "doctorHospitals", "doctorSpecialties", "doctorBootstrap"}, allEntries = true)
     @Transactional
     public Doctor createDoctor(Doctor doctor) {
+        doctor.setId(null);
         ensureDefaultLocationMetadata(doctor);
         if (doctor.getRating() == null) doctor.setRating(4.8);
         if (doctor.getReviewCount() == null) doctor.setReviewCount(0);
         if (doctor.getVerified() == null) doctor.setVerified(true);
+        if (doctor.getCreatedAt() == null) doctor.setCreatedAt(java.time.LocalDateTime.now());
         return doctorRepository.save(doctor);
     }
 

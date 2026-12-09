@@ -83,4 +83,10 @@ public class Appointment {
 
     @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
+
+    @PrePersist
+    public void prePersist() {
+        if (this.createdAt == null) this.createdAt = LocalDateTime.now();
+        if (this.status == null || this.status.isBlank()) this.status = "CONFIRMED";
+    }
 }

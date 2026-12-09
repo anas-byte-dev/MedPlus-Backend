@@ -63,6 +63,14 @@ public class GlobalExceptionHandler {
         String causeMsg = ex.getMostSpecificCause() != null ? ex.getMostSpecificCause().getMessage() : ex.getMessage();
         log.warn("Database integrity conflict detected: {}", causeMsg);
         String lower = causeMsg != null ? causeMsg.toLowerCase() : "";
+        if (lower.contains("not-null constraint") || lower.contains("null value in column")) {
+            Map<String, Object> body = new HashMap<>();
+            body.put("timestamp", LocalDateTime.now());
+            body.put("status", HttpStatus.BAD_REQUEST.value());
+            body.put("error", "Bad Request");
+            body.put("message", "A required field is missing. Please check all required details and try again.");
+            return new ResponseEntity<>(body, HttpStatus.BAD_REQUEST);
+        }
         String userMessage = (lower.contains("active_slot_key") || lower.contains("appointments"))
                 ? "This appointment slot is already reserved. Please refresh availability and select another slot."
                 : "A record with conflicting or duplicate details already exists.";
