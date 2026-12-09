@@ -49,7 +49,7 @@ medpulse:
     expiration-ms: ${JWT_EXPIRATION_MS:86400000} # 24 hours
   gemini:
     api-key: ${GEMINI_API_KEY:}
-    model: ${GEMINI_MODEL:gemini-2.5-flash}
+    model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:https://medplus-specialist-healthcare-and-opd.vercel.app,http://localhost:5173,http://localhost:3000}
 

@@ -14,6 +14,16 @@ public class AgentDtos {
     @NoArgsConstructor
     @AllArgsConstructor
     @Builder
+    public static class ChatMessageDto {
+        private String role;
+        private String content;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
     public static class AgentChatRequest {
         @NotBlank(message = "Message prompt cannot be empty")
         @jakarta.validation.constraints.Size(max = 2000, message = "Prompt must be 2000 characters or fewer")
@@ -21,6 +31,7 @@ public class AgentDtos {
         private Long patientCaseId;
         private Long departmentId;
         private String patientName;
+        private List<ChatMessageDto> history;
     }
 
     @Getter

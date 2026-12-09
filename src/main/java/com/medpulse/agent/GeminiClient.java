@@ -23,27 +23,28 @@ import java.util.*;
 public class GeminiClient {
 
     private static final String CONFIG_FILE_NAME = "medpulse-ai.properties";
+    private static final String DEFAULT_MODEL = "gemini-3.5-flash-lite";
     private static final List<String> AVAILABLE_MODELS = List.of(
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
-            "gemini-2.0-flash",
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+            "gemini-3.8-flash",
             "gemini-flash-latest"
     );
 
     private static final String MEDICAL_SAFETY_FOOTER =
-            "\n\n---\n*Medical Notice: This guidance is informational only and is not a medical diagnosis or substitute for an in-person physician evaluation. For urgent or worsening symptoms, please visit the nearest Emergency Room or call 108 / 112.*";
+            "\n\n---\n*Medical Notice: Informational guidance only — not a medical diagnosis. For chest pain, severe breathing trouble, fainting, or sudden weakness, call **108 / 112** or visit the nearest Emergency Room.*";
 
     @Value("${medpulse.gemini.api-key:}")
     private String initialApiKey;
 
-    @Value("${medpulse.gemini.model:gemini-2.5-flash}")
+    @Value("${medpulse.gemini.model:gemini-3.5-flash-lite}")
     private String initialModelName;
 
     @Value("${medpulse.gemini.verify-on-startup:true}")
     private boolean verifyOnStartup;
 
     private volatile String apiKey = "";
-    private volatile String modelName = "gemini-2.5-flash";
+    private volatile String modelName = DEFAULT_MODEL;
     private volatile String lastError = null;
     private volatile boolean isLiveConnected = false;
 
@@ -94,14 +95,22 @@ public class GeminiClient {
 
     private String normalizeModelName(String candidate) {
         if (candidate == null || candidate.isBlank()) {
-            return "gemini-2.5-flash";
+            return DEFAULT_MODEL;
         }
         String trimmed = candidate.trim();
         if (AVAILABLE_MODELS.contains(trimmed)) {
             return trimmed;
         }
-        log.warn("Unsupported/legacy Gemini model '{}' normalized to 'gemini-2.5-flash'", trimmed);
-        return "gemini-2.5-flash";
+        // Automatically migrate legacy deprecated models onto current fast Gemini 3.5 Flash Lite
+        if (trimmed.startsWith("gemini-2.0") || trimmed.startsWith("gemini-2.5-flash") || trimmed.startsWith("gemini-1.")) {
+            log.info("Migrating legacy Gemini model '{}' to '{}'", trimmed, DEFAULT_MODEL);
+            return DEFAULT_MODEL;
+        }
+        if (trimmed.startsWith("gemini-")) {
+            return trimmed;
+        }
+        log.warn("Unsupported Gemini model '{}' normalized to '{}'", trimmed, DEFAULT_MODEL);
+        return DEFAULT_MODEL;
     }
 
     public boolean hasApiKey() {
@@ -163,26 +172,39 @@ public class GeminiClient {
         verifyConnectionSilently();
     }
 
-    private String callGeminiApi(String model, String systemInstruction, String userPrompt) throws Exception {
+    private String callGeminiApi(String model, String systemInstruction, String userPrompt, List<AgentDtos.ChatMessageDto> history) throws Exception {
         String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent";
+
+        List<Map<String, Object>> contents = new ArrayList<>();
+        if (history != null && !history.isEmpty()) {
+            int start = Math.max(0, history.size() - 10);
+            for (int i = start; i < history.size(); i++) {
+                AgentDtos.ChatMessageDto msg = history.get(i);
+                if (msg == null || msg.getContent() == null || msg.getContent().isBlank()) continue;
+                String role = "model".equalsIgnoreCase(msg.getRole()) || "assistant".equalsIgnoreCase(msg.getRole())
+                        ? "model" : "user";
+                String text = msg.getContent().trim();
+                if (text.length() > 1500) text = text.substring(0, 1500);
+                contents.add(Map.of("role", role, "parts", List.of(Map.of("text", text))));
+            }
+        }
+        contents.add(Map.of("role", "user", "parts", List.of(Map.of("text", userPrompt))));
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("system_instruction", Map.of(
                 "parts", List.of(Map.of("text", systemInstruction))
         ));
-        body.put("contents", List.of(
-                Map.of("role", "user", "parts", List.of(Map.of("text", userPrompt)))
-        ));
+        body.put("contents", contents);
         body.put("generationConfig", Map.of(
-                "temperature", 0.3,
-                "maxOutputTokens", 700
+                "temperature", 0.45,
+                "maxOutputTokens", 1400
         ));
 
         HttpRequest req = HttpRequest.newBuilder()
                 .uri(URI.create(endpoint))
                 .header("Content-Type", "application/json")
                 .header("x-goog-api-key", apiKey)
-                .timeout(Duration.ofSeconds(12))
+                .timeout(Duration.ofSeconds(24))
                 .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body)))
                 .build();
 
@@ -218,7 +240,7 @@ public class GeminiClient {
 
         for (String m : modelsToVerify) {
             try {
-                String result = callGeminiApi(m, "Respond with READY.", "Status check");
+                String result = callGeminiApi(m, "Respond with READY.", "Status check", null);
                 if (result != null && !result.isBlank()) {
                     this.isLiveConnected = true;
                     this.modelName = m;
@@ -235,29 +257,36 @@ public class GeminiClient {
     }
 
     public String generateClinicalResponse(String prompt, String systemContext) {
+        return generateClinicalResponse(prompt, systemContext, null);
+    }
+
+    public String generateClinicalResponse(String prompt, String systemContext, List<AgentDtos.ChatMessageDto> history) {
         if (hasApiKey()) {
             String systemDirective =
-                    "You are the MedPlus Health Guidance Assistant on the MedPlus Specialist Healthcare & OPD platform.\n"
-                    + "CRITICAL SAFETY RULES:\n"
-                    + "1. You are an AI informational health assistant, NOT a licensed doctor or clinician. Never call yourself a doctor or provide definitive medical diagnoses or prescribe prescription-only medications.\n"
-                    + "2. For mild/common symptoms (e.g., mild cold, tension headache, mild indigestion, minor skin dryness), provide practical, evidence-based self-care steps and signs to watch for.\n"
-                    + "3. For red-flag or acute symptoms (chest pain/pressure, breathing difficulty, sudden weakness/numbness/slurred speech, high persistent fever, severe abdominal pain), clearly urge immediate emergency care (108 / 112 or nearest ER) and suggest the relevant specialist department.\n"
-                    + "4. Keep responses concise, structured with short bullet points, and recommend booking an OPD consultation with an appropriate specialist when medical evaluation is needed.\n"
+                    "You are the MedPlus Senior Clinical Care Assistant — helpful, warm, practical, and medically well-informed (like a thoughtful physician advisor helping a patient prepare).\n"
+                    + "GUIDELINES FOR HOW TO ANSWER:\n"
+                    + "1. Answer directly and clearly in conversational ChatGPT-style sections with short bullet points (avoid generic canned copy). Remember prior conversation turns and answer follow-up questions directly.\n"
+                    + "2. Explain likely everyday or clinical possibilities clearly in plain language, what questions a doctor will want to know, practical safe self-care or monitoring steps (e.g., BP reading checks, hydration, rest, standard OTC options to confirm with a pharmacist/doctor if appropriate — never invent high-risk prescription regimens), and key lab/vital tests worth discussing.\n"
+                    + "3. Always check for red-flag warning signs (e.g., severe hypertension >=180/120 with headache/vision changes/chest pain, acute chest pressure, shortness of breath, sudden weakness/slurred speech, high persistent fever, abdominal guarding): if present, prioritize immediate emergency care (108 / 112 or ER).\n"
+                    + "4. Recommend the exact matching MedPlus specialist department (e.g., Cardiology, Neurology, Internal Medicine, Gastroenterology, Orthopedics, Pediatrics, Dermatology) so the patient knows whom to book in the directory.\n"
+                    + "5. Be clear you provide medical education & OPD guidance (not a formal prescription or physical exam diagnosis).\n"
                     + (systemContext != null && !systemContext.isBlank() ? "\nCLINICAL CONTEXT:\n" + systemContext : "");
 
             List<String> modelsToTry = new ArrayList<>();
             if (this.modelName != null && !this.modelName.isBlank()) modelsToTry.add(this.modelName);
-            if (!modelsToTry.contains("gemini-2.5-flash")) modelsToTry.add("gemini-2.5-flash");
-            if (!modelsToTry.contains("gemini-flash-latest")) modelsToTry.add("gemini-flash-latest");
+            for (String m : AVAILABLE_MODELS) {
+                if (!modelsToTry.contains(m)) modelsToTry.add(m);
+            }
 
             for (String targetModel : modelsToTry) {
                 try {
-                    String result = callGeminiApi(targetModel, systemDirective, prompt);
+                    String result = callGeminiApi(targetModel, systemDirective, prompt, history);
                     if (result != null && !result.isBlank()) {
                         this.isLiveConnected = true;
                         this.lastError = null;
                         this.modelName = targetModel;
-                        if (!result.toLowerCase().contains("not a medical diagnosis")) {
+                        if (!result.toLowerCase().contains("not a formal diagnosis")
+                                && !result.toLowerCase().contains("not a medical diagnosis")) {
                             return result + MEDICAL_SAFETY_FOOTER;
                         }
                         return result;
@@ -278,12 +307,37 @@ public class GeminiClient {
         if (p.equals("hi") || p.equals("hello") || p.equals("hey") || p.equals("hwl") || p.equals("hlw") || p.equals("helo")
                 || p.contains("good morning") || p.contains("good evening") || p.contains("good afternoon")
                 || p.startsWith("hello") || p.startsWith("hi ") || p.equals("namaste") || p.contains("who are you")) {
-            return "### Welcome to the MedPlus Health Guidance Assistant\n\n"
-                    + "Hello! I am the **MedPlus Health Guidance Assistant**. I can help you:\n"
-                    + "- **Understand Common Symptoms:** Share what you are experiencing and when it started.\n"
-                    + "- **General Self-Care Tips:** Hydration, rest, and monitoring warning signs.\n"
-                    + "- **Specialist Navigation:** Identify the right OPD specialty (Cardiology, Dermatology, Neurology, Orthopedics, Pediatrics, General Medicine) in our doctor directory.\n\n"
-                    + "What symptoms or health questions can I help you explore today?";
+            return "### Welcome to the MedPlus Clinical Care Desk\n\n"
+                    + "Hello! Tell me your symptoms, vitals (BP, temperature, sugar), or questions about medications/tests, and I can help with:\n"
+                    + "- **What Your Symptoms Could Mean:** Plain-language overview & warning signs to watch.\n"
+                    + "- **Practical Care & Tracking:** What vitals to check, comfort steps, and questions for your consultation.\n"
+                    + "- **Right Specialist on MedPlus:** Matching you with Cardiology, Neurology, Internal Medicine, Gastroenterology, Orthopedics, Pediatrics, or Psychiatry.\n\n"
+                    + "What health concern would you like to discuss today?";
+        }
+
+        if (p.contains("blood pressure") || p.contains("hypertension") || p.contains("bp ") || p.contains(" bp") || p.contains("150/") || p.contains("160/") || p.contains("180/")) {
+            boolean hypertensiveUrgency = p.contains("chest") || p.contains("vision") || p.contains("blur") || p.contains("breath") || p.contains("numb") || p.contains("180/");
+            if (hypertensiveUrgency) {
+                return "### Urgent High Blood Pressure Alert\n\n"
+                        + "Elevated blood pressure paired with chest discomfort, blurred vision, shortness of breath, numbness, or readings **>= 180/120 mmHg** requires **immediate emergency medical attention**.\n\n"
+                        + "- **Immediate Step:** Sit down calmly, do not exert yourself, and call **108 / 112** or visit the nearest Emergency Room right away.\n"
+                        + "- **Follow-Up:** Consult a **Cardiologist** or **Internal Medicine** specialist once stabilized.";
+            }
+            return "### Elevated Blood Pressure & Headache Guidance\n\n"
+                    + "A reading around **140–179 / 90–119 mmHg** alongside a headache warrants timely physician review rather than just waiting it out.\n\n"
+                    + "**Practical Next Steps:**\n"
+                    + "1. **Recheck Calmly:** Rest seated quietly for 5 minutes with feet flat and take 2 repeat readings 2 minutes apart.\n"
+                    + "2. **Skip Triggers:** Avoid extra salt, caffeine, decongestant cold medicines, or strenuous exertion right now.\n"
+                    + "3. **Emergency Red Flags:** Seek ER care immediately if BP exceeds **180/120**, or if you develop chest pain, blurred vision, vomiting, or weakness.\n"
+                    + "4. **Recommended Specialist:** Book a same-day OPD consultation with **Internal Medicine** or **Cardiology** in the MedPlus directory.";
+        }
+
+        if (p.contains("sugar") || p.contains("diabet") || p.contains("glucose") || p.contains("hba1c") || p.contains("insulin")) {
+            return "### Blood Sugar & Diabetes Management Guidance\n\n"
+                    + "- **Check Patterns:** Note fasting vs 2-hour post-meal glucometer readings and keep hydrated with plain water.\n"
+                    + "- **Watch Low Sugar (<70 mg/dL):** If shaky, sweaty, or dizzy, take 15g fast carbs (glucose tablets or 1/2 glass juice) and recheck in 15 minutes.\n"
+                    + "- **Watch High Sugar (>300 mg/dL):** With nausea, vomiting, or rapid breathing, seek urgent medical care.\n"
+                    + "- **Recommended Specialist:** Consult **General / Internal Medicine** or **Diabetology** with your recent **HbA1c** and fasting/PP reports.";
         }
 
         if (p.contains("chest pain") || p.contains("heart") || p.contains("angina") || p.contains("palpitation") || p.contains("left arm") || p.contains("chest pressure")) {
@@ -292,7 +346,7 @@ public class GeminiClient {
                     + "**Immediate Steps:**\n"
                     + "1. **Stop physical activity immediately** and sit upright comfortably.\n"
                     + "2. Call **108 / 112** or go to the nearest Emergency Department right away, especially if paired with shortness of breath, sweating, or dizziness.\n"
-                    + "3. **Relevant Specialist:** **Cardiology** (you can browse Cardiology specialists in our Doctor Directory for non-emergency follow-ups).";
+                    + "3. **Relevant Specialist:** **Cardiology** (you can browse Cardiology specialists in our Doctor Directory for follow-ups).";
         }
 
         if (p.contains("itch") || p.contains("rash") || p.contains("skin") || p.contains("allergy") || p.contains("allergic")
@@ -302,8 +356,8 @@ public class GeminiClient {
                     + "**General Comfort Measures:**\n"
                     + "- **Avoid Scratching:** Helps prevent skin barrier injury and secondary infection.\n"
                     + "- **Cool Compress:** Apply a clean, cool damp cloth for 10–15 minutes.\n"
-                    + "- **Gentle Care:** Use lukewarm water and a fragrance-free moisturizer or soothing lotion.\n\n"
-                    + "**When to Book an OPD Visit:** If the rash spreads rapidly, blisters, oozes, or occurs with fever or facial/lip swelling, seek urgent care or consult a **Dermatologist** or **General Physician**.";
+                    + "- **Gentle Care:** Use lukewarm water and a fragrance-free moisturizer.\n\n"
+                    + "**When to Book an OPD Visit:** If the rash spreads rapidly, blisters, oozes, or occurs with fever or facial/lip swelling, seek urgent care or consult a **General Physician / Dermatology** specialist.";
         }
 
         if (p.contains("breath") || p.contains("cough") || p.contains("lung") || p.contains("asthma") || p.contains("wheez")) {

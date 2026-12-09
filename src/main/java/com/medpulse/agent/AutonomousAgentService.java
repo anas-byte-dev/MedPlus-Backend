@@ -73,7 +73,12 @@ public class AutonomousAgentService {
             }
         }
 
-        String aiReply = geminiClient.generateClinicalResponse(userMessage, clinicalContext.toString());
+        if (request.getPatientName() != null && !request.getPatientName().isBlank()) {
+            clinicalContext.append("Patient Name: ").append(request.getPatientName().trim()).append("\n");
+        }
+        clinicalContext.append("Available MedPlus OPD Specialties: Cardiology, Cardiothoracic & Vascular Surgery, Neurology, Neurosurgery & Spine, General Medicine, Internal Medicine & Diabetology, Gastroenterology & Hepatology, Nephrology, Urology, Pulmonology & Sleep Medicine, Orthopedics, Pediatrics & Neonatology, Obstetrics & Gynecology, Psychiatry & Behavioral Health.\n");
+
+        String aiReply = geminiClient.generateClinicalResponse(userMessage, clinicalContext.toString(), request.getHistory());
 
         return AgentDtos.AgentChatResponse.builder()
                 .reply(aiReply)
