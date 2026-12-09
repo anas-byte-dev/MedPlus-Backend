@@ -106,6 +106,7 @@ public class AuthController {
                 .departmentName(user.getDepartmentName())
                 .hospital(user.getHospital())
                 .doctorId(user.getDoctorId())
+                .avatarUrl(user.getAvatarUrl())
                 .blocked(user.isBlocked())
                 .createdAt(user.getCreatedAt())
                 .lastLoginAt(user.getLastLoginAt())

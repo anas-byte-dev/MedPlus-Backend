@@ -67,6 +67,9 @@ public class Doctor {
     @Column(length = 1000)
     private String verificationNote; // Clinical / Institutional advisory note
 
+    @Column(columnDefinition = "TEXT")
+    private String imageUrl;
+
     @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
 

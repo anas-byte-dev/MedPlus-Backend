@@ -108,6 +108,11 @@ public class DoctorService {
                 .filter(d -> d.getCity() != null && !d.getCity().isBlank())
                 .collect(Collectors.groupingBy(Doctor::getCity, LinkedHashMap::new, Collectors.counting()));
 
+        Map<String, String> hospitalAvatars = new LinkedHashMap<>();
+        userRepository.findByRole(Role.ROLE_HOSPITAL).stream()
+                .filter(u -> u.getHospital() != null && !u.getHospital().isBlank() && u.getAvatarUrl() != null && !u.getAvatarUrl().isBlank())
+                .forEach(u -> hospitalAvatars.putIfAbsent(u.getHospital().trim().toLowerCase(), u.getAvatarUrl()));
+
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("doctors", all);
         payload.put("countries", countries);
@@ -116,6 +121,7 @@ public class DoctorService {
         payload.put("hospitals", hospitals);
         payload.put("specialties", specialties);
         payload.put("cityCounts", cityCounts);
+        payload.put("hospitalAvatars", hospitalAvatars);
         payload.put("totalCount", all.size());
         return payload;
     }
@@ -153,6 +159,9 @@ public class DoctorService {
         if (doctor.getReviewCount() == null) doctor.setReviewCount(0);
         if (doctor.getVerified() == null) doctor.setVerified(true);
         if (doctor.getCreatedAt() == null) doctor.setCreatedAt(java.time.LocalDateTime.now());
+        if (doctor.getImageUrl() != null) {
+            doctor.setImageUrl(AvatarImageValidator.sanitize(doctor.getImageUrl()));
+        }
         return doctorRepository.save(doctor);
     }
 
@@ -174,7 +183,15 @@ public class DoctorService {
         if (updates.getConsultationFee() != null) existing.setConsultationFee(updates.getConsultationFee());
         if (updates.getAvailableDays() != null && !updates.getAvailableDays().isBlank()) existing.setAvailableDays(updates.getAvailableDays().trim());
         if (updates.getAvailableTimeSlots() != null && !updates.getAvailableTimeSlots().isBlank()) existing.setAvailableTimeSlots(updates.getAvailableTimeSlots().trim());
+        if (updates.getImageUrl() != null) {
+            existing.setImageUrl(AvatarImageValidator.sanitize(updates.getImageUrl()));
+        }
         return doctorRepository.save(existing);
+    }
+
+    @CacheEvict(value = {"doctorsAll", "doctorCities", "doctorHospitals", "doctorSpecialties", "doctorBootstrap"}, allEntries = true)
+    public void evictDirectoryCaches() {
+        // triggers directory cache eviction when hospital/doctor avatar changes via profile endpoint
     }
 
     private void ensureDefaultLocationMetadata(Doctor d) {

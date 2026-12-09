@@ -64,6 +64,7 @@ public class AuthDtos {
         private Integer consultationFee;
         private String availableDays;
         private String availableTimeSlots;
+        private String avatarUrl;
     }
 
     @Getter
@@ -87,6 +88,7 @@ public class AuthDtos {
         private Integer consultationFee;
         private String availableDays;
         private String availableTimeSlots;
+        private String avatarUrl;
     }
 
     @Getter
@@ -103,6 +105,7 @@ public class AuthDtos {
         private String medicalLicense;
         private String newPassword;
         private Boolean blocked;
+        private String avatarUrl;
     }
 
     @Getter
@@ -133,6 +136,7 @@ public class AuthDtos {
         private String departmentName;
         private String hospital;
         private Long doctorId;
+        private String avatarUrl;
     }
 
     @Getter
@@ -150,6 +154,7 @@ public class AuthDtos {
         private String departmentName;
         private String hospital;
         private Long doctorId;
+        private String avatarUrl;
         private boolean blocked;
         private LocalDateTime createdAt;
         private LocalDateTime lastLoginAt;

@@ -64,6 +64,7 @@ public class AuthService {
                 .departmentName(user.getDepartmentName())
                 .hospital(user.getHospital())
                 .doctorId(user.getDoctorId())
+                .avatarUrl(user.getAvatarUrl())
                 .build();
     }
 
@@ -112,6 +113,8 @@ public class AuthService {
         String departmentName = nonBlankOrNull(request.getDepartmentName());
         Long linkedDoctorId = request.getDoctorId();
 
+        String avatarUrl = AvatarImageValidator.sanitize(request.getAvatarUrl());
+
         if (assignedRole == Role.ROLE_HOSPITAL) {
             if (hospitalName == null) {
                 throw new BadRequestException("Hospital / facility name is required for hospital registration.");
@@ -145,6 +148,7 @@ public class AuthService {
                         .availableDays(nonBlankOrNull(request.getAvailableDays()) != null ? request.getAvailableDays().trim() : "Mon - Sat")
                         .availableTimeSlots(nonBlankOrNull(request.getAvailableTimeSlots()) != null ? request.getAvailableTimeSlots().trim() : "10:00 AM - 02:00 PM")
                         .verified(true)
+                        .imageUrl(avatarUrl)
                         .verificationNote(hospitalName != null
                                 ? "Hospital-connected specialist (" + effectiveHospital + ")"
                                 : "Registered independent clinical specialist")
@@ -166,6 +170,7 @@ public class AuthService {
                 .departmentName(departmentName)
                 .hospital(hospitalName)
                 .doctorId(linkedDoctorId)
+                .avatarUrl(avatarUrl)
                 .build();
 
         User saved = userRepository.save(user);
@@ -209,8 +214,14 @@ public class AuthService {
         } else if (nonBlankOrNull(request.getSpecialty()) != null && currentUser.getRole() == Role.ROLE_DOCTOR) {
             currentUser.setDepartmentName(request.getSpecialty().trim());
         }
+        if (request.getAvatarUrl() != null) {
+            currentUser.setAvatarUrl(AvatarImageValidator.sanitize(request.getAvatarUrl()));
+        }
 
         User savedUser = userRepository.save(currentUser);
+        if (savedUser.getRole() == Role.ROLE_HOSPITAL && request.getAvatarUrl() != null) {
+            doctorService.evictDirectoryCaches();
+        }
         Doctor updatedDoctor = null;
 
         if (savedUser.getRole() == Role.ROLE_DOCTOR && savedUser.getDoctorId() != null) {
@@ -228,7 +239,11 @@ public class AuthService {
                     .consultationFee(request.getConsultationFee())
                     .availableDays(nonBlankOrNull(request.getAvailableDays()))
                     .availableTimeSlots(nonBlankOrNull(request.getAvailableTimeSlots()))
+                    .imageUrl(request.getAvatarUrl() != null ? savedUser.getAvatarUrl() : null)
                     .build();
+            if (request.getAvatarUrl() != null && savedUser.getAvatarUrl() == null) {
+                patch.setImageUrl(""); // empty string triggers clearing doctor's imageUrl
+            }
             updatedDoctor = doctorService.updateDoctor(savedUser.getDoctorId(), patch);
         }
 
@@ -303,6 +318,16 @@ public class AuthService {
             }
             target.setBlocked(req.getBlocked());
         }
+        if (req.getAvatarUrl() != null) {
+            String sanitized = AvatarImageValidator.sanitize(req.getAvatarUrl());
+            target.setAvatarUrl(sanitized);
+            if (target.getRole() == Role.ROLE_DOCTOR && target.getDoctorId() != null) {
+                Doctor patch = Doctor.builder().imageUrl(sanitized != null ? sanitized : "").build();
+                doctorService.updateDoctor(target.getDoctorId(), patch);
+            } else if (target.getRole() == Role.ROLE_HOSPITAL) {
+                doctorService.evictDirectoryCaches();
+            }
+        }
         return toUserDto(userRepository.save(target));
     }
 
@@ -359,6 +384,7 @@ public class AuthService {
                 .departmentName(u.getDepartmentName())
                 .hospital(u.getHospital())
                 .doctorId(u.getDoctorId())
+                .avatarUrl(u.getAvatarUrl())
                 .blocked(u.isBlocked())
                 .createdAt(u.getCreatedAt())
                 .lastLoginAt(u.getLastLoginAt())

@@ -430,4 +430,29 @@ class MedpulseSecurityAndApiTests {
                         .header("Authorization", "Bearer " + restoredToken))
                 .andExpect(status().isOk());
     }
+
+    @Test
+    void profilePhotoAcceptsValidRasterAndRejectsSvgScript() throws Exception {
+        String patientToken = loginAndGetToken("patient@medplus.com", "password123");
+        String validPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        mockMvc.perform(patch("/api/auth/profile")
+                        .header("Authorization", "Bearer " + patientToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of("avatarUrl", validPng))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.avatarUrl").value(validPng));
+
+        mockMvc.perform(patch("/api/auth/profile")
+                        .header("Authorization", "Bearer " + patientToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of("avatarUrl", "data:image/svg+xml;base64,PHN2Zy8+"))))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(patch("/api/auth/profile")
+                        .header("Authorization", "Bearer " + patientToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of("avatarUrl", ""))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.avatarUrl").doesNotExist());
+    }
 }

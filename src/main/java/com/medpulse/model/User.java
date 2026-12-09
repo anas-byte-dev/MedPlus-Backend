@@ -41,6 +41,9 @@ public class User {
 
     private Long doctorId;
 
+    @Column(columnDefinition = "TEXT")
+    private String avatarUrl;
+
     @Builder.Default
     private Boolean blocked = false;
 
