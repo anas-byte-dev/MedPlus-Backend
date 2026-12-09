@@ -9,6 +9,9 @@ import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
@@ -24,6 +27,7 @@ public class DataInitializer implements CommandLineRunner {
     private final DoctorRepository doctorRepository;
     private final AppointmentRepository appointmentRepository;
     private final PasswordEncoder passwordEncoder;
+    private final DataSource dataSource;
 
     @Value("${medpulse.seed.demo-users:false}")
     private boolean seedDemoUsers;
@@ -40,10 +44,32 @@ public class DataInitializer implements CommandLineRunner {
     @Override
     public void run(String... args) {
         try {
+            syncPostgresSequences();
             seedDoctorsAndAppointments();
+            syncPostgresSequences();
             seedClinicalPlatformData();
         } catch (Exception e) {
             log.warn("Warning: Initial database seeding skipped or encountered an issue: {}", e.getMessage());
+        }
+    }
+
+    private void syncPostgresSequences() {
+        try (Connection conn = dataSource.getConnection()) {
+            String product = conn.getMetaData().getDatabaseProductName();
+            if (product == null || !product.toLowerCase().contains("postgresql")) {
+                return;
+            }
+            try (Statement st = conn.createStatement()) {
+                for (String table : List.of("doctors", "appointments", "medical_departments", "patient_triage_cases", "agent_audit_logs")) {
+                    try {
+                        st.execute("SELECT setval(pg_get_serial_sequence('public." + table + "', 'id'), COALESCE((SELECT MAX(id) FROM public." + table + "), 1), true)");
+                    } catch (Exception ignored) {
+                        // sequence or table may not exist yet on first schema boot
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.debug("Sequence synchronization skipped: {}", e.getMessage());
         }
     }
 

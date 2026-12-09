@@ -60,12 +60,17 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
     public ResponseEntity<Map<String, Object>> handleDataIntegrityViolation(org.springframework.dao.DataIntegrityViolationException ex) {
-        log.warn("Database integrity conflict detected: {}", ex.getMostSpecificCause() != null ? ex.getMostSpecificCause().getMessage() : ex.getMessage());
+        String causeMsg = ex.getMostSpecificCause() != null ? ex.getMostSpecificCause().getMessage() : ex.getMessage();
+        log.warn("Database integrity conflict detected: {}", causeMsg);
+        String lower = causeMsg != null ? causeMsg.toLowerCase() : "";
+        String userMessage = (lower.contains("active_slot_key") || lower.contains("appointments"))
+                ? "This appointment slot is already reserved. Please refresh availability and select another slot."
+                : "A record with conflicting or duplicate details already exists.";
         Map<String, Object> body = new HashMap<>();
         body.put("timestamp", LocalDateTime.now());
         body.put("status", HttpStatus.CONFLICT.value());
         body.put("error", "Conflict");
-        body.put("message", "This appointment slot is already reserved. Please refresh availability and select another slot.");
+        body.put("message", userMessage);
         return new ResponseEntity<>(body, HttpStatus.CONFLICT);
     }
 
