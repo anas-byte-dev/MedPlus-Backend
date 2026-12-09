@@ -343,4 +343,91 @@ class MedpulseSecurityAndApiTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reply", containsString("not a medical diagnosis")));
     }
+
+    @Test
+    void failedLoginDoesNotPolluteUsersTableAndSecurityHeadersAreSet() throws Exception {
+        String ghostLogin = objectMapper.writeValueAsString(java.util.Map.of(
+                "email", "nonexistent-probe@medplus-test.in",
+                "password", "wrongpass123"
+        ));
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(ghostLogin))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("X-Frame-Options", "SAMEORIGIN"));
+
+        String adminToken = loginAndGetToken("admin@medplus.com", "password123");
+        mockMvc.perform(get("/api/auth/users")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].email", not(hasItem("nonexistent-probe@medplus-test.in"))));
+    }
+
+    @Test
+    void adminCanBlockAndUnblockUsersAndLoginTracksLastLogin() throws Exception {
+        String tempEmail = "blockable.user@medplus.com";
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of(
+                                "fullName", "Block Test User",
+                                "email", tempEmail,
+                                "password", "password123"
+                        ))))
+                .andExpect(status().isOk());
+
+        String userToken = loginAndGetToken(tempEmail, "password123");
+        String adminToken = loginAndGetToken("admin@medplus.com", "password123");
+
+        MvcResult usersRes = mockMvc.perform(get("/api/auth/users")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode arr = objectMapper.readTree(usersRes.getResponse().getContentAsString());
+        String targetId = null;
+        boolean hasLastLogin = false;
+        for (JsonNode n : arr) {
+            if (tempEmail.equals(n.get("email").asText())) {
+                targetId = n.get("id").asText();
+                hasLastLogin = !n.path("lastLoginAt").isNull();
+                break;
+            }
+        }
+        org.junit.jupiter.api.Assertions.assertNotNull(targetId);
+        org.junit.jupiter.api.Assertions.assertTrue(hasLastLogin, "lastLoginAt should be populated after login");
+
+        // Admin blocks user
+        mockMvc.perform(patch("/api/auth/admin/users/" + targetId + "/status")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"blocked\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.blocked").value(true));
+
+        // Blocked user login rejected (403) and prior token rejected (401)
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of(
+                                "email", tempEmail,
+                                "password", "password123"
+                        ))))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/auth/profile")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isUnauthorized());
+
+        // Admin unblocks user -> login works again
+        mockMvc.perform(patch("/api/auth/admin/users/" + targetId + "/status")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"blocked\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.blocked").value(false));
+
+        String restoredToken = loginAndGetToken(tempEmail, "password123");
+        mockMvc.perform(get("/api/auth/profile")
+                        .header("Authorization", "Bearer " + restoredToken))
+                .andExpect(status().isOk());
+    }
 }

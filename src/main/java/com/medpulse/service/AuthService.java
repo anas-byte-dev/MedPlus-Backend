@@ -17,6 +17,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -31,8 +32,14 @@ public class AuthService {
     private final JwtUtils jwtUtils;
     private final DoctorService doctorService;
 
+    @Transactional
     public AuthDtos.JwtResponse login(AuthDtos.LoginRequest request) {
         String cleanEmail = request.getEmail().trim().toLowerCase();
+        User existing = userRepository.findByEmail(cleanEmail).orElse(null);
+        if (existing != null && existing.isBlocked()) {
+            throw new AccessDeniedException("This account has been blocked by an administrator.");
+        }
+
         Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(cleanEmail, request.getPassword())
         );
@@ -42,6 +49,8 @@ public class AuthService {
 
         User user = userRepository.findByEmail(cleanEmail)
                 .orElseThrow(() -> new BadRequestException("User record not found"));
+        user.setLastLoginAt(LocalDateTime.now());
+        userRepository.save(user);
 
         return AuthDtos.JwtResponse.builder()
                 .token(jwt)
@@ -288,6 +297,24 @@ public class AuthService {
             }
             target.setPassword(passwordEncoder.encode(req.getNewPassword().trim()));
         }
+        if (req.getBlocked() != null) {
+            if (current != null && current.getId().equals(id) && Boolean.TRUE.equals(req.getBlocked())) {
+                throw new BadRequestException("You cannot block your own active administrator account.");
+            }
+            target.setBlocked(req.getBlocked());
+        }
+        return toUserDto(userRepository.save(target));
+    }
+
+    @Transactional
+    public AuthDtos.UserDto adminSetUserBlocked(UUID id, boolean blocked) {
+        User current = getCurrentAuthenticatedUser();
+        if (current != null && current.getId().equals(id) && blocked) {
+            throw new BadRequestException("You cannot block your own active administrator account.");
+        }
+        User target = userRepository.findById(id)
+                .orElseThrow(() -> new com.medpulse.exception.ResourceNotFoundException("User not found with ID: " + id));
+        target.setBlocked(blocked);
         return toUserDto(userRepository.save(target));
     }
 
@@ -332,6 +359,9 @@ public class AuthService {
                 .departmentName(u.getDepartmentName())
                 .hospital(u.getHospital())
                 .doctorId(u.getDoctorId())
+                .blocked(u.isBlocked())
+                .createdAt(u.getCreatedAt())
+                .lastLoginAt(u.getLastLoginAt())
                 .build();
     }
 

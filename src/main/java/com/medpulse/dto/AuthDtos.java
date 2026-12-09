@@ -7,6 +7,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.*;
 
+import java.time.LocalDateTime;
+
 public class AuthDtos {
 
     @Getter
@@ -100,6 +102,7 @@ public class AuthDtos {
         private String departmentName;
         private String medicalLicense;
         private String newPassword;
+        private Boolean blocked;
     }
 
     @Getter
@@ -147,5 +150,8 @@ public class AuthDtos {
         private String departmentName;
         private String hospital;
         private Long doctorId;
+        private boolean blocked;
+        private LocalDateTime createdAt;
+        private LocalDateTime lastLoginAt;
     }
 }

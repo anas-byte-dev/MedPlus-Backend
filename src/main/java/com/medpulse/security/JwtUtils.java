@@ -124,7 +124,7 @@ public class JwtUtils {
         }
     }
 
-    public boolean validateJwtToken(String authToken) {
+    public boolean isLocalJwtToken(String authToken) {
         if (authToken == null || authToken.isBlank()) {
             return false;
         }
@@ -132,8 +132,18 @@ public class JwtUtils {
             Jwts.parser().verifyWith(key()).build().parseSignedClaims(authToken);
             return true;
         } catch (Exception e) {
-            return verifySupabaseToken(authToken) != null;
+            return false;
         }
+    }
+
+    public boolean validateJwtToken(String authToken) {
+        if (authToken == null || authToken.isBlank()) {
+            return false;
+        }
+        if (isLocalJwtToken(authToken)) {
+            return true;
+        }
+        return verifySupabaseToken(authToken) != null;
     }
 
     /**

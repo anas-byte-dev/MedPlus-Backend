@@ -42,10 +42,20 @@ public class User {
     private Long doctorId;
 
     @Builder.Default
+    private Boolean blocked = false;
+
+    private LocalDateTime lastLoginAt;
+
+    @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
+
+    public boolean isBlocked() {
+        return Boolean.TRUE.equals(blocked);
+    }
 
     @PrePersist
     public void prePersist() {
         if (this.createdAt == null) this.createdAt = LocalDateTime.now();
+        if (this.blocked == null) this.blocked = false;
     }
 }

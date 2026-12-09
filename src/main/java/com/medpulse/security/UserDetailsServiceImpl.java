@@ -16,8 +16,23 @@ public class UserDetailsServiceImpl implements UserDetailsService {
     private final UserRepository userRepository;
 
     @Override
-    @Transactional
+    @Transactional(readOnly = true)
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
+        if (email == null || email.isBlank()) {
+            throw new UsernameNotFoundException("Email cannot be empty");
+        }
+        String cleanEmail = email.trim().toLowerCase();
+        User user = userRepository.findByEmail(cleanEmail)
+                .orElseThrow(() -> new UsernameNotFoundException("User not found with email: " + cleanEmail));
+
+        return UserDetailsImpl.build(user);
+    }
+
+    /**
+     * Provisions a minimal ROLE_PATIENT profile only after a Supabase token has already been verified.
+     */
+    @Transactional
+    public UserDetails loadOrProvisionSupabaseUser(String email) {
         if (email == null || email.isBlank()) {
             throw new UsernameNotFoundException("Email cannot be empty");
         }
@@ -30,6 +45,7 @@ public class UserDetailsServiceImpl implements UserDetailsService {
                             .email(cleanEmail)
                             .fullName(name)
                             .role(com.medpulse.model.Role.ROLE_PATIENT)
+                            .blocked(false)
                             .build();
                     return userRepository.save(autoProvisioned);
                 });
